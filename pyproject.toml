@@ -3,7 +3,11 @@ name = "esg-knowledge-copilot"
 version = "0.1.0"
 description = "Enterprise ESG knowledge copilot with domain-adapted language models and self-service AI training."
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "openpyxl>=3.1.5",
+    "pypdf>=7.4.2",
+    "python-docx>=1.2.0",
+]
 
 [dependency-groups]
 dev = [
