@@ -40,4 +40,22 @@ The second command needs only the original starter CSV from the private director
 - The build checks unsafe patterns, duplicate normalized questions, source locations, quotations, numerical support and word-set overlap of at least 80% with a held-out question. Similarity checks can miss paraphrases. The final evaluation remains local in `data/evaluation/heldout.jsonl`. The extra cases include source pointers or grading criteria and still need human scoring review. The upload case needs a synthetic fixture and the follow-up case needs its preceding turn.
 - The training set contains 1,928 single-workbook examples, 70 guidance questions, three cross-document questions and 12 behavior examples. Repeated structures make performance on this validation split a weak proxy for general ESG ability. Review coverage, source applicability and answer quality before training. A configurable generation provider and a full review interface remain future work.
 
-Inspect `data/training/c4a7cc125bab0cfc/review.md` for one example per available task and split. The complete JSONL files are in the same directory. The only candidate for a hosted GPU session is `public_esg.zip`, containing four JSONL files and their public manifest. Its SHA-256 on the verified build is `15c44d68dc6803b34c982477ffdaeba0fe8898b2bc13781031b0063c2733e803`. The version is the first 16 hex characters of the manifest digest. Each JSONL has a separate checksum so compression differences can be distinguished from data changes.
+Inspect `data/training/c4a7cc125bab0cfc/review.md` for one example per available task and split. The complete JSONL files are in the same directory. The original combined pilot archive was `public_esg.zip`, containing four JSONL files and their public manifest. Its SHA-256 on the verified build is `15c44d68dc6803b34c982477ffdaeba0fe8898b2bc13781031b0063c2733e803`. The version is the first 16 hex characters of the manifest digest. Each JSONL has a separate checksum so compression differences can be distinguished from data changes.
+
+
+## Internal continued pretraining build
+
+Use `uv run --locked python -m ml.data_preparation.cpt` from the repository root with both original archives, their raw source caches and the starter questions present. The importer pins both parent ZIPs, checks raw source digests and accepts only domain records. The expansion input is `esg-data-expansion/esg_domain_expansion.zip`. Keep the expansion, the resulting ZIP and model artifacts private. The developer confirmed permission for internal use of the Indian materials. No public redistribution is assumed.
+
+The [builder](ml/data_preparation/cpt.py) produces `data/training/521d39b01a6bc145/esg_cpt.zip` with SHA-256 `294587371a7d1a308dfaf8859052df9b884a43bf7a749edb8e6cfa736cdfe8ae`. It contains two domain JSONL files and a source manifest. The local audit.json records source counts and exclusion reasons outside the archive.
+
+| Selection from 2,714 candidate passages | Count |
+|---|---:|
+| Table or template sources excluded | 106 |
+| Noisy, unsafe or incomplete passages excluded | 289 |
+| Duplicates or shared sequences of 20 normalized words excluded | 388 |
+| EU training examples omitted for balance | 476 |
+| Training passages | 1,165 |
+| Validation passages | 290 |
+
+The merge preserves parent partitions and prioritizes validation passages when text repeats. It keeps contiguous prose from expansion records and limits EU training words to twice the non-EU total. EU text still contributes 71,795 of 107,700 whitespace-separated training words. Validation is not reweighted. The counts are independent of the Qwen tokenizer. Source page fields identify the original passage's starting page. Automated overlap checks cannot exclude semantic paraphrases. Historical regulatory material requires current source checks for live answers. The 50 evaluation cases and all SFT records remain outside this pack.

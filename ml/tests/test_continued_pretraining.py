@@ -55,7 +55,7 @@ def test_each_target_occurs_once_across_chunk_boundaries():
         assert [t for p in parts for t in p[1:]] == ids[1:]
 
 
-@pytest.mark.parametrize("issue", ["clean", "page", "text", "digest"])
+@pytest.mark.parametrize("issue", ["clean", "page", "text", "digest", "sft", "overlap"])
 def test_public_archive_guard(issue):
     h = helpers()
     raw = io.BytesIO()
@@ -64,13 +64,18 @@ def test_public_archive_guard(issue):
         row = dict(
             source_file="guide.pdf",
             page=1 if issue == "page" else page,
-            text="Alpha" if issue == "text" else text,
+            text="Alpha"
+            if issue == "text"
+            else ("shared " * 20 + text if issue == "overlap" else text),
             split=split,
         )
         members[f"domain_{split}.jsonl"] = json.dumps(row).encode()
-        members[f"sft_{split}.jsonl"] = b"unused"
+    if issue == "sft":
+        members["sft_train.jsonl"] = b"must stay offline"
     manifest = json.dumps(
         dict(
+            stage="cpt",
+            access="internal",
             sources={"guide.pdf": {}},
             counts=dict.fromkeys(members, 1),
             sha256={n: h["sha"](data) for n, data in members.items()},
