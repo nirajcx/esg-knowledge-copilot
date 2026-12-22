@@ -11,7 +11,20 @@ from backend.app.services.document_processing.ingestion import (
     save_document,
     storage_key,
 )
+from backend.app.services.document_processing.table_parser import column_key
 from backend.app.services.document_processing.validation import validate_file
+
+
+def _evaluation_questions(path: Path) -> set[str]:
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        reader = csv.DictReader(stream, strict=True)
+        columns = [name for name in reader.fieldnames or [] if column_key(name) == "question"]
+        if len(columns) != 1:
+            raise ValueError("Evaluation CSV needs exactly one question column")
+        questions = {question_key(row.get(columns[0]) or "") for row in reader}
+        if not questions or "" in questions:
+            raise ValueError("Evaluation CSV contains missing questions")
+        return questions
 
 
 def prepare_data(raw: Path, output: Path) -> dict:
@@ -23,13 +36,16 @@ def prepare_data(raw: Path, output: Path) -> dict:
     for path in sorted(raw.iterdir()):
         if path.name.startswith("."):
             continue
-        if path.name in {"README.md", "starter_test_questions.csv"}:
+        if path.name.casefold() == "readme.md":
             reserved[path.name] = validate_file(path)
-            if path.suffix == ".csv":
-                with path.open(encoding="utf-8-sig", newline="") as stream:
-                    questions = {question_key(r["question"]) for r in csv.DictReader(stream)}
             continue
-        documents.append(process_file(path, tenant_id=tenant, access_group="staff"))
+        doc = process_file(path, tenant_id=tenant, access_group="staff")
+        if doc.kind == "evaluation":
+            reserved[path.name] = doc.sha256
+            if path.suffix.lower() == ".csv":
+                questions.update(_evaluation_questions(path))
+            continue
+        documents.append(doc)
 
     verify_examples(documents, questions)
     files = []
@@ -40,9 +56,6 @@ def prepare_data(raw: Path, output: Path) -> dict:
         if key in seen:
             continue
         seen.add(key)
-        if doc.kind == "evaluation":
-            reserved[doc.source_file] = doc.sha256
-            continue
         created += save_document(doc, output)
         files.append(
             {

@@ -131,6 +131,26 @@ def test_eval_csv_quarantined_even_if_renamed(tmp_path):
         save_document(doc, tmp_path)
 
 
+def test_all_evaluation_csv_questions_reserved_before_review(tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    (raw / "rules.txt").write_text("Report monthly")
+    (raw / "examples.csv").write_text(
+        "Question,Answer,Source File,Page,Quote\n"
+        "How often?,Monthly,rules.txt,1,monthly\n"
+        "Reporting frequency?,Monthly,rules.txt,1,monthly"
+    )
+    (raw / "other.CSV").write_text("Question,Expected Answer\nHOW OFTEN,Monthly")
+    (raw / "starter_test_questions.csv").write_text(
+        "question,expected_answer\nReporting frequency?,Monthly"
+    )
+    result = prepare_data(raw, tmp_path / "processed")
+    assert result["evaluation_questions"] == 2
+    assert {f["file"] for f in result["files"]} == {"rules.txt", "examples.csv"}
+    assert all(f["examples"] == 0 for f in result["files"])
+    assert sum(f["passages"] for f in result["files"]) == 1
+
+
 @pytest.mark.parametrize(
     ("tenant", "group", "page", "quote", "accepted"),
     [

@@ -19,6 +19,10 @@ PRIVATE_COLUMN = re.compile(
 )
 
 
+def column_key(label: str) -> str:
+    return re.sub(r"[\s_-]+", "_", label.strip().casefold())
+
+
 def _read_table(document: Document, sheet: str, rows: Iterator[tuple[int, list[str]]]) -> None:
     headers = []
     for number, values in rows:
@@ -32,18 +36,20 @@ def _read_table(document: Document, sheet: str, rows: Iterator[tuple[int, list[s
                 document.warnings.append(f"{sheet} row {number}: skipped single-cell preamble.")
                 continue
             headers = values
-            if not all(headers) or len({h.casefold() for h in headers}) != len(headers):
+            keys = [column_key(h) for h in headers]
+            if not all(headers) or len(set(keys)) != len(headers):
                 raise ValueError(f"Missing or duplicate column names at row {number}")
             if clean_text(" | ".join(headers), []) != " | ".join(headers):
                 raise ValueError("Unsafe column names")
-            if {"expected_status", "expected_answer"} & set(headers):
+            if {"expected_status", "expected_answer"} & set(keys):
                 document.kind = "evaluation"
                 document.passages.clear()
                 return
-            if {"question", "answer"} <= set(headers):
+            if {"question", "answer"} <= set(keys):
                 if sheet != "CSV":
                     raise ValueError("Use CSV or JSONL for training examples")
                 document.kind = "examples"
+                headers = keys
             continue
 
         label = f"{sheet} row {number}"
