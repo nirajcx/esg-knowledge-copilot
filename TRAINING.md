@@ -32,3 +32,12 @@ Run the notebook interactively in a free Colab or Kaggle CUDA session. Only the 
 The local download matched the Colab archive digest. The adapter weights (4,372,840 bytes) and configuration matched the checksums in the report. The report confirmed all 24 loss values and the recorded timing and memory figures. The verified copy is in the ignored `data/artifacts/smoke/` directory.
 
 The ZIP has no optimizer state for mid-run resume. A future domain run should start from the pinned base, keep the smoke adapter separate and compare the same held-out prompts before and after training.
+
+## Stage A — continued pretraining
+
+[Notebook 02](ml/notebooks/02_continued_pretraining.ipynb) is prepared for an interactive free GPU session. The model and training cells have not been run. The pilot uses the public archive in [KNOWLEDGE_BASE.md](KNOWLEDGE_BASE.md). A local check of the notebook reader returned 328 training and 88 validation passages. The supervised records are reserved for Stage B.
+
+1. Review source eligibility and holdout checks locally. For the planned combined run, merge and validate the expansion locally first, rebuild the standard public pack, then update VERSION and PACK_SHA in section 3. Never upload the external expansion archive directly. Increment CODE_VERSION for changes to training logic.
+2. Open the notebook in a fresh free Colab or Kaggle GPU session. Run sections 1–4 and check the reported version and counts. Sections 5–8 download the tokenizer and base, display token targets and measure the frozen baseline. These sections consume GPU session time.
+3. Enable training only for the intended run as described in section 9. After each ten updates and at epoch end, the runtime writes a recovery checkpoint. Copy it from the Files panel before runtime recycling. For an interrupted run, restore only your own verified checkpoint using the printed digest and a matching environment. Keep recovery files private.
+4. Run sections 10–11. Download the adapter ZIP and retain its separately printed SHA-256. Compare the digest locally and store the ZIP under ignored data/artifacts/cpt/. The report includes token-weighted losses, timing, session peak GPU allocation, configuration, per-update history and adapter checksums. Cost remains unknown. No gain is assumed.
