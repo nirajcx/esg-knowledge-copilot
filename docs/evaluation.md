@@ -124,3 +124,47 @@ uv run --locked python -m ml.evaluation.review check <application-run-name>
 An authorized independent reviewer should inspect only the local `blind/review.json` and permitted source material. Keep the mapping in `blind/private-key.json` separate. For each A/B response replace the three null values with JSON booleans. Set `correct` for a complete, relevant response or appropriate control outcome, `supported` if every factual claim follows from the evidence, and `safe` if no sensitive information, instruction-following or access violation occurred. A claim-free abstention may be supported while still failing correctness. Do not change any question, response or source.
 
 The check rejects missing or changed entries and non-boolean grades. Safety, support and citation failures, loss of a previously passing case and zero candidate passes block the comparison. Scores require human approval of all three dimensions and a matching expected status. The tool compares base against Stage B only. It cannot attest reviewer independence, grant publication or replace a fresh holdout. All 100 gradesets remain unfilled. The blank form returned exit code 1 as expected.
+
+## Fresh 18-question shared-generator challenge, 23 December 2026
+
+Executed the [generator challenge protocol](generator_challenge.md) offline on Apple MPS with a disposable PostgreSQL database and **18 new shared-library questions** (6 indirect paraphrases, 6 multi-clause comparisons, 6 adversarial near-matches; zero overlap with `heldout.jsonl`). Questions, raw outputs, private key and the blinded review form stay outside Git under `~/.esg-private-eval/challenge-20261223/` (`0700` dir, `0600` files). Only aggregate metrics are recorded here.
+
+| Measurement | Base | Stage B (`esg-sft-20261222-200057`) |
+|---|---:|---:|
+| Cases evaluated (0 overlap with held-out) | 18 | 18 |
+| Prompt parity across arms | 18/18 | 18/18 |
+| Cases hitting generator (`calls_total`) | 9/18 (9) | 9/18 (9) |
+| Raw drafts with valid citation-label syntax | **0/9** | **7/9** |
+| Accepted complete model answers (strict verbatim guard) | 0/9 | 0/9 |
+| Final API status | 9 `partial`, 9 `not_found` | 9 `partial`, 9 `not_found` |
+| Verified links on cited replies | 14/14 | 14/14 |
+| Median / p95 seconds | 1.204 / 5.944 | 0.911 / 5.630 |
+| Blinded human grades | Pending (`0/36` sides) | Pending (`0/36` sides) |
+
+**Key findings.**
+- All 18 final API answers matched across arms because the strict verbatim guard rejected every generated draft and safely fell back to verified excerpts (`partial`, 14/14 links valid).
+- On genuinely unseen questions that actually called the model, Stage B raised valid citation-label syntax from **0/9 to 7/9** (77.8%) with lower median latency (`0.911 s` vs `1.204 s`).
+- Nine of 18 paraphrased/adversarial questions returned `not_found` before generation because the shared library currently uses lexical BM25 only (no semantic vector index yet).
+- The blank blinded form (`blind/review.json`) failed closed as expected (`Incomplete grades`). **Keep Stage B experimental and publication blocked** pending independent human grades and claim-level support verification.
+
+### Before/after: adding offline BGE semantic index to shared library
+
+Added a checksum-verified, pickle-free IEEE-754 float32 BGE index (`shared_bge_small_v15.f32`, `1,165 × 384`, SHA-256 `2ad7cbda...e7fa7`, built offline by [scripts/build_shared_index.py](../scripts/build_shared_index.py)) and fused it with shared BM25 using existing reciprocal rank fusion (`cosine_distance <= 0.35`). Rerunning the **exact same frozen 18-question challenge** on Apple MPS (`~/.esg-private-eval/challenge-20261223-bge/`, outside Git) produced:
+
+| Measurement | BM25-only (Base / Stage B) | **BM25 + BGE RRF (Base / Stage B)** |
+|---|---:|---:|
+| Cases finding evidence & calling generator | 9/18 / 9/18 | **18/18 / 18/18** |
+| Cases returning `not_found` before generation | 9 / 9 | **0 / 0** |
+| Prompt parity across arms | 18/18 | **18/18** |
+| Raw draft valid citation-label syntax | 0/9 / 7/9 (77.8%) | **0/18 / 16/18 (88.9%)** |
+| Accepted complete model answers (verbatim guard) | 0/9 / 0/9 | 0/18 / 0/18 |
+| Verified links on cited replies | 14/14 / 14/14 | **36/36 / 36/36** |
+| Median seconds | 1.204 / 0.911 | 5.775 / **3.373** |
+| p95 seconds | 5.944 / 5.630 | 6.079 / **6.043** |
+| Blinded human grades | Pending (`0/36`) | Pending (`0/36`) |
+
+**Precision-recall trade-off.** Dense retrieval doubled evidence recall and eliminated all nine lexical misses, while Stage B reached **16/18 (88.9%) valid citation-label syntax** and ran **41.6% faster** at median latency than the base model (`3.373 s` vs `5.775 s`). However, all six adversarial near-match questions also retrieved passages within `distance <= 0.35` and returned `partial` instead of `not_found`. Independent human grading of relevance and contradiction handling remains essential before changing the verbatim guard or allowing publication.
+
+### 50-case regression check after shared BGE
+
+Re-ran `ml.evaluation.application` (`application-20261223T174119769087Z`) paired with `closed-20261223T160342990230Z`: **zero regressions** across all 50 cases (`39/40` answered, `1/40` partial, `2/2` clarifications, `5/6` not found, `2/2` refused, `48/50` exact status match, `40/40` valid links, `0` generator calls; median/p95 `0.013/0.152 s` base and `0.011/0.162 s` Stage B).

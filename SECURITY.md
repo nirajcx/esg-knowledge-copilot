@@ -48,8 +48,8 @@ IDs follow the [OWASP Top 10 for LLM applications, 2025](https://genai.owasp.org
 
 | ID | Current control | Outstanding work |
 |---|---|---|
-| LLM01 | Suspicious instruction filtering and evidence checks | Test indirect, multilingual and obfuscated instructions |
-| LLM02 | Masking, scoped sources, access rechecks and soft-delete auto-retiring dependent runs | Test residual personal data, physical blob purge and adapter memorization |
+| LLM01 | Multi-word injection, jailbreak, repeat-above, chat-token and zero-width (`\u200b`–`\ufeff`) filtering plus evidence checks (`13/13` direct, `5/5` indirect synthetic probes blocked; `Vendor_Guidelines.pdf` p.2 dropped) | Test multilingual, encoded and novel semantic prompt injections |
+| LLM02 | Masking (emails, secrets, Indian & North American phone formats, contact tables), scoped sources, access rechecks and soft-delete auto-retiring dependent runs | Test residual personal data, physical blob purge and adapter memorization |
 | LLM03 | Pinned base model, offline inference and artifact checksums | Verify hosted environment provenance |
 | LLM04 | Quote matching, reviewer approval, reserved questions and blinded A/B evaluation with `generator_coverage` | Screen semantic duplicates and coordinated poisoning |
 | LLM05 | Plain text, source verification and deterministic arithmetic | Verify claims in paraphrases before enabling them |

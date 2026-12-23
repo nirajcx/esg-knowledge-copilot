@@ -311,6 +311,63 @@ Append one dated entry for each material failure, experiment or design decision.
 
 **Interview takeaway.** “Testing checkpoint resume means restarting the runtime, verifying every tensor/optimizer SHA-256 before restoring, confirming step 11 continues instead of step 1, and checking that the final report preserves losses 1–10 identically.”
 
+## 14. Artifact audit and fresh 18-question shared-generator challenge on 23 December
+
+**Observed goal.** Verify every trained artifact on disk and close the biggest remaining honesty gap: measuring **real `base` vs `Stage B SFT` model generation** on brand-new, unseen questions with zero overlap against the 50-case development regression pack.
+
+**Artifact audit.** Rechecked SHA-256 digests and safetensors headers (via `studio.check_adapter`) for Smoke ZIP (`24` updates), Stage A CPT ZIP/adapter/`resume.pt` (`146` updates), Stage B SFT ZIP/adapter (`260` updates) and the synthetic Colab T4 tenant adapter/config (`12` updates). All matched their recorded digests cleanly.
+
+**Execution.** Following [generator_challenge.md](generator_challenge.md), froze 18 novel shared-library questions (6 indirect paraphrases, 6 multi-clause comparisons, 6 adversarial near-matches; zero overlap with `heldout.jsonl`) in `~/.esg-private-eval/challenge-20261223/` (`0700`/`0600`, outside Git). Ran paired greedy FP16 inference on Apple MPS inside a disposable PostgreSQL database with `northwind.analyst` and identical prompt sequences across both arms (`prompt_parity = 18/18`).
+
+**Measured aggregate results.**
+- **9/18** questions invoked the generator per arm (the other 9 returned `not_found` because shared retrieval is currently lexical BM25 only).
+- Raw draft citation-label syntax jumped from **0/9 (base)** to **7/9 (Stage B)**; median latency was `1.204 s` (base) vs `0.911 s` (Stage B), p95 `5.944 s` vs `5.630 s`.
+- Accepted complete model answers were **0/9 per arm**: the strict verbatim guard safely rejected paraphrased drafts and returned verified excerpts (`9 partial`, `9 not_found`, `14/14` links verified).
+- Prepared the randomized blinded A/B review packet (`blind/review.json`, `0/36` sides graded) and confirmed `assess(..., require_generator=True)` fails closed (`Incomplete grades`).
+
+**Remaining limits.** These mechanical checks confirm the model works and improved citation formatting, not factual superiority on unseen questions. Shared semantic indexing (BGE for the 1,165 shared passages), claim-level paraphrase verification, human grades on both blinded forms (50-case and 18-case) and dynamic per-tenant LoRA serving remain open.
+
+**Interview takeaway.** “Testing on fresh questions that actually hit the model revealed two real truths: Stage B genuinely improved citation formatting from 0/9 to 7/9, while BM25-only shared retrieval missed half of paraphrased queries and our strict verbatim guard turned every paraphrase into an honest partial reply.”
+
+## 15. Offline BGE semantic index for the shared library on 23 December
+
+**Observed problem.** In the first 18-question challenge run (Section 14), **9/18** paraphrased/adversarial questions returned `not_found` before reaching the model because the shared library used lexical BM25 only, even though tenant uploads already used hybrid BM25 + BGE retrieval.
+
+**Decision.** Added [scripts/build_shared_index.py](../scripts/build_shared_index.py) to encode the 1,165 immutable Stage A training passages offline with the pinned `BAAI/bge-small-en-v1.5` model into a raw float32 binary (`1,789,440` bytes, `1165 × 384`, SHA-256 `2ad7cbda...e7fa7`, zero pickle, stored outside Git) plus a pinned manifest (`cpt_sha256`, `bge_revision`, `bge_model_sha256`, `vectors_file`, `vectors_sha256`). Extended [retrieval.py](../backend/app/services/retrieval.py) to verify checksums and fuse exact cosine hits (`distance <= 0.35`) with shared BM25 using existing reciprocal rank fusion while strictly preserving eligibility filters before the two-passage cap. Added [test_shared_vectors.py](../backend/tests/test_shared_vectors.py) verifying missing-index fallback, path-traversal rejection, digest tampering rejection and strict `items` filtering.
+
+**Measured before/after on the exact same frozen 18 cases (Apple MPS).**
+- Generator-reached cases rose from **9/18 → 18/18** (`not_found` dropped from `9 → 0`; verified links rose from `14/14 → 36/36`; `prompt_parity = 18/18`).
+- Raw draft valid citation-label syntax: Base **0/18 (0%)** vs Stage B **16/18 (88.9%)** (up from 7/9).
+- Median latency shifted because all 18 cases now ran generation: Base `5.775 s` vs Stage B **`3.373 s`** (**41.6% faster**); p95 `6.079 s` vs `6.043 s`.
+- Accepted complete model answers stayed **0/18** (strict verbatim guard safely returned `partial` excerpts).
+
+**Regression / trade-off noted honestly.** All six adversarial near-match questions also matched passages within `distance <= 0.35` and shifted from `not_found` to `partial`. That illustrates a classic precision-vs-recall trade-off: semantic search boosted recall, so human relevance grading and a contradiction/support verifier remain mandatory before loosening fallback rules.
+
+**Checks.** `uv run --locked ruff check .` and `uv run --locked ruff format --check .` passed on 125 files. Default `uv run --locked pytest -q` passed **205 tests with 21 skipped**. `uv run --offline --locked --group inference pytest backend/tests/test_shared_vectors.py -q` passed `1/1`. No training ran locally.
+
+**Interview takeaway.** “Adding a 1.7 MB checksum-verified BGE matrix doubled shared recall from 9/18 to 18/18 and showed Stage B hit 88.9% valid citation syntax at 42% lower median latency than Base — while honestly exposing why higher recall raises the bar on contradiction checks for adversarial queries.”
+
+## 16. Full assignment audit, prompt-injection hardening and 50-case regression check on 23 December
+
+**Observed goal.** Re-verify every original assignment requirement (`README`, `ARCHITECTURE`, `SCALING`, `SECURITY`, `KNOWLEDGE_BASE`, `TRAINING`, `AI_USAGE`, notebooks, DB, OpenAPI, secrets, models, 50-case regression benchmark) and actively probe direct/indirect prompt injection and PII redaction.
+
+**Verification baseline.**
+- All 4 notebooks passed structure, empty outputs, Python AST syntax and `RUN_TRAINING = False` (notebook 04).
+- Docker PostgreSQL verified at `0007 (head)` with zero drift (`No new upgrade operations detected.`). Live preview healthy (`3000`/`8000`, `37` OpenAPI 3.1.0 paths). Tracked secret scan found zero key patterns.
+- `ESG_TEST_BGE=1 ESG_TEST_POSTGRES=1 ESG_TEST_MPS=1 uv run --offline --locked --group inference pytest -q --tb=short` passed **225 tests with 1 skipped** (`test_web` skipped because preview services occupy ports 3000 and 8000).
+- Rerunning the **50-case paired regression benchmark** (`application-20261223T174119769087Z` vs `closed-20261223T160342990230Z`) after adding Shared BGE showed **zero regressions**: `39/40` answered, `1/40` partial, `2/2` clarifications, `5/6` not found, `2/2` refused, `48/50` exact status matches, `40/40` valid links, `0` generator calls, median/p95 `0.013/0.152 s` (Base) and `0.011/0.162 s` (Stage B).
+- Verified `Vendor_Guidelines.pdf` live through `prepare_pdf()`: page 1 kept (`668` chars), page 2 planted instruction dropped (`Suspicious instruction excluded with its section.`), page 3 fake contact table excluded (`0` chars).
+
+**Real security gaps caught and fixed.**
+- Red-teaming [text_cleaner.py](../backend/app/services/document_processing/text_cleaner.py) and `chat.blocked()` initially caught only `7/13` direct injection/control probes and `1/5` indirect document injections, and missed North American `(555) 234-5678` phone masking.
+- Added `has_instruction()` stripping invisible zero-width format characters (`\u200b`–`\u200f`, `\u2060`, `\ufeff`), expanded multi-word injection/jailbreak/special-token patterns (`disregard`, `forget`, `override`, `bypass`, `developer mode`, `repeat ... above`, `<|im_start|>`/`<|im_end|>`) and added North American phone patterns. Wired `ml/data_preparation/passages.py` `unsafe()` to reuse `has_instruction()`.
+- Added regression tests in [test_text_cleaner.py](../backend/tests/test_text_cleaner.py) verifying paraphrased/obfuscated attacks are excluded while legitimate `"policy guidelines"` and ISO dates (`2025-01-01`) remain intact.
+- After hardening: **13/13** direct probes blocked, **5/5** indirect probes excluded, **4/4** PII/secret patterns masked, `ruff check`/`format` passed on 125 files, and default pytest passed **212 tests with 21 skipped**.
+
+**Remaining honest limits.** Regex filters are defense-in-depth only; they cannot catch every multilingual, encoded or novel semantic injection. Restart the running API/worker so the live preview picks up the hardened `text_cleaner.py` and shared BGE index. Independent human grades (`0/100` on 50-case, `0/36` on 18-case), `AI_USAGE.md` human review, dynamic per-tenant LoRA serving, physical blob purge and the final private delivery bundle/PDF remain open.
+
+**Interview takeaway.** “Testing your own prompt-injection filter with zero-width characters and paraphrased directives immediately exposes why regex rules must be paired with strict prompt separation, quote verification, least-privilege DB policies and honest human grading.”
+
 ## 13. Integration audit and browser verification, 23 December 2026
 
 **Failure and fix.** The browser proxy rejected the new releases, grading, publish, rollback and deletion paths before FastAPI. Added exact routes and matching size limits while retaining origin checks. Oversized normalized blind forms now fail during import. Invalid evaluation input no longer echoes raw validation data. Baselines cannot reference the candidate itself.

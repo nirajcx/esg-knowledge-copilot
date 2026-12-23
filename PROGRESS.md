@@ -109,6 +109,26 @@ The [16-case register](problems_and_ans.md) tracks the issues behind the move fr
 - Verified exact 10-step loss prefix preservation (`True`), adapter header/SHA-256 (`4284d21c...d800`) and live tenant isolation (`northwind` could not see `contoso`'s run). Registered final files in Studio → **`candidate`** with **`Lineage Intact`**. Recorded full checksums and settings in [TRAINING.md](TRAINING.md) (`billing = free / unmeasured`).
 - Remaining pending work: 50-case independent human grading, fresh 18-question generator challenge ([docs/generator_challenge.md](docs/generator_challenge.md)), dynamic per-tenant LoRA serving, physical blob purge and final report export.
 
+## Artifact verification and 18-question shared-generator challenge
+
+- Verified SHA-256 digests and safetensors headers across Smoke ZIP, Stage A CPT (+ `resume.pt`), Stage B SFT and the synthetic Colab T4 tenant adapter (`all OK`).
+- Executed the [18-question shared-generator challenge](docs/evaluation.md#fresh-18-question-shared-generator-challenge-23-december-2026) offline on Apple MPS inside disposable PostgreSQL (`~/.esg-private-eval/challenge-20261223/`, `0700`/`0600`, outside Git; 0 overlap with `heldout.jsonl`, prompt parity `18/18`).
+- **9/18** cases invoked the generator per arm (9 returned `not_found` due to lexical-only shared BM25). Valid draft citation-label syntax rose from **0/9 (base)** to **7/9 (Stage B)**; median / p95 latency was `1.204 / 5.944 s` vs `0.911 / 5.630 s`. Strict verbatim checks kept accepted complete model answers at `0/9` per arm (`9 partial`, `9 not_found`, `14/14` links verified).
+- Blinded review packet failed closed (`0/36` sides graded). Keep Stage B experimental and publication blocked. Remaining gaps: independent human grading on both forms (50-case and 18-case), shared semantic indexing, paraphrase support verification, dynamic tenant LoRA serving and physical blob purge.
+
+## Offline BGE semantic index for the shared library
+
+- Built checksum-verified, pickle-free float32 BGE matrix (`1,165 × 384`, `1,789,440` bytes, SHA-256 `2ad7cbda...e7fa7`, stored outside Git) via [scripts/build_shared_index.py](scripts/build_shared_index.py) and fused it with shared BM25 via RRF in [retrieval.py](backend/app/services/retrieval.py). Added [test_shared_vectors.py](backend/tests/test_shared_vectors.py).
+- Rerunning the **exact same frozen 18-question challenge** on Apple MPS doubled generator-reached cases (**9/18 → 18/18**, verified links `14/14 → 36/36`, prompt parity `18/18`). Stage B hit **16/18 (88.9%) valid citation-label syntax** vs **0/18 (0%)** for base, with median latency `3.373 s` vs `5.775 s` (`41.6%` faster). Accepted verbatim answers stayed `0/18` (`18 partial`).
+- Trade-off: all six adversarial near-matches also retrieved passages within `distance <= 0.35` (`partial` instead of `not_found`). Ruff passed on 125 files, default pytest passed **205 with 21 skipped**, and `test_shared_vectors.py` passed `1/1`. Independent human grading (`0/36` and `0/100`), paraphrase support checking, dynamic tenant LoRA serving and final report export remain open.
+
+## Full assignment audit and prompt-injection hardening
+
+- Verified `0007 (head)` with zero drift, live API (`37` OpenAPI 3.1.0 paths), all 4 notebooks (`RUN_TRAINING = False` in 04), tracked secret scan (`0` matches), real `Vendor_Guidelines.pdf` cleaning (page 2 instruction dropped, page 3 contact table excluded) and `ESG_TEST_BGE=1 ESG_TEST_POSTGRES=1 ESG_TEST_MPS=1` (**225 passed, 1 skipped** — `test_web` skipped because preview services occupy ports 3000/8000).
+- Re-ran the **50-case paired regression benchmark** after Shared BGE (`application-20261223T174119769087Z`): **zero regressions** (`39/40` answered, `1/40` partial, `48/50` status matches, `40/40` valid links, `0` generator calls).
+- Caught and fixed paraphrased, zero-width (`\u200b`–`\ufeff`), special-token (`<|im_start|>`/`<|im_end|>`) and North American phone redaction gaps in [text_cleaner.py](backend/app/services/document_processing/text_cleaner.py) and `passages.py` (with regression tests in [test_text_cleaner.py](backend/tests/test_text_cleaner.py)). Red-team probe moved from `7/13` direct / `1/5` indirect → **13/13 direct / 5/5 indirect / 4/4 PII masked**. Ruff passed on 125 files; default pytest passed **212 with 21 skipped**.
+- Remaining manual items: restart preview API/worker to pick up hardened cleaner + shared BGE, independent human grades (`0/100` on 50-case, `0/36` on 18-case), `AI_USAGE.md` human review, private delivery archive of weights/data/evals and optional final PDF/demo video.
+
 ## Integration checkpoint, 23 December 2026
 
 - Fixed proxy routing, evaluation size boundaries, rollback approval binding, stale delete state, saved registry label exposure and fallback attribution. Chrome now covers mobile grading, publication, rollback, cancellation and unrelated deletion. See [audit evidence](docs/engineering-log.md).
