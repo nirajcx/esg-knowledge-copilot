@@ -1,0 +1,167 @@
+"""Authorized dataset, processing job and cleaned source views."""
+
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, HTTPException, Query, Request, Response, UploadFile
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import func, select, text
+
+from backend.app.api.auth import DB, Admin, User, audit
+from backend.app.db.access import visible_datasets, visible_files
+from backend.app.db.models import Dataset, Passage, SourceFile
+from backend.app.services.document_processing.validation import MAX_BYTES, validate_file
+from backend.app.services.uploads import temporary_source
+
+router = APIRouter(prefix="/api", tags=["library"])
+
+
+class DatasetInfo(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    name: str
+    access_group: str
+
+
+class Job(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    dataset_id: UUID
+    version: int
+    filename: str
+    sha256: str
+    status: str
+    attempts: int
+    pages: int
+    passage_count: int
+    warnings: list[str]
+    error: str | None
+
+
+class Excerpt(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    text: str
+    page: int | None
+    sheet: str | None
+    row: int | None
+    section: str | None
+
+
+def found(record):
+    if record is None:
+        raise HTTPException(404, "Resource not found")
+    return record
+
+
+@router.get("/datasets")
+def datasets(db: DB, user: User) -> list[DatasetInfo]:
+    return db.scalars(visible_datasets(user).order_by(Dataset.name)).all()
+
+
+@router.post("/datasets/{dataset_id}/files", status_code=202, responses={200: {"model": Job}})
+def upload(
+    dataset_id: UUID, file: UploadFile, request: Request, response: Response, db: DB, user: Admin
+) -> Job:
+    dataset = found(db.scalar(visible_datasets(user).where(Dataset.id == dataset_id)))
+    filename = file.filename or ""
+    content = file.file.read(MAX_BYTES + 1)
+    if len(content) > MAX_BYTES:
+        raise HTTPException(413, "File exceeds 12 MiB")
+    if (
+        filename.casefold() == "finance_carbon_budget_memo.docx"
+        and dataset.access_group != "finance"
+    ):
+        raise HTTPException(422, "Restricted source requires Finance dataset")
+    try:
+        with temporary_source(filename, content) as path:
+            digest = validate_file(path)
+    except (ValueError, OSError):
+        raise HTTPException(422, "Invalid or unsupported source file") from None
+
+    # Serialize only the short version allocation transaction for this dataset.
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:dataset, 0))"),
+        {"dataset": str(dataset_id)},
+    )
+    files = visible_files(user).where(SourceFile.dataset_id == dataset_id)
+    existing = db.scalar(files.where(SourceFile.sha256 == digest))
+    if existing:
+        response.status_code = 200
+        return Job.model_validate(existing)
+    latest = db.scalar(files.with_only_columns(func.max(SourceFile.version))) or 0
+    source = SourceFile(
+        tenant_id=user.tenant_id,
+        dataset_id=dataset_id,
+        uploaded_by=user.id,
+        filename=filename,
+        content=content,
+        sha256=digest,
+        version=latest + 1,
+        request_id=request.state.request_id,
+    )
+    db.add(source)
+    db.flush()
+    audit(db, request, user, "upload", source.id)
+    return Job.model_validate(source)
+
+
+@router.get("/datasets/{dataset_id}/versions")
+def versions(
+    dataset_id: UUID,
+    db: DB,
+    user: User,
+    before: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 25,
+) -> list[Job]:
+    found(db.scalar(visible_datasets(user).where(Dataset.id == dataset_id)))
+    query = visible_files(user).where(SourceFile.dataset_id == dataset_id)
+    if before is not None:
+        query = query.where(SourceFile.version < before)
+    return db.scalars(query.order_by(SourceFile.version.desc()).limit(limit)).all()
+
+
+@router.get("/datasets/{dataset_id}/versions/{version}")
+def version_info(dataset_id: UUID, version: int, db: DB, user: User) -> Job:
+    return found(
+        db.scalar(
+            visible_files(user).where(
+                SourceFile.dataset_id == dataset_id, SourceFile.version == version
+            )
+        )
+    )
+
+
+@router.get("/jobs/{job_id}")
+def job_info(job_id: UUID, db: DB, user: User) -> Job:
+    return found(db.scalar(visible_files(user).where(SourceFile.id == job_id)))
+
+
+@router.get("/files/{file_id}/view")
+def view(
+    file_id: UUID,
+    request: Request,
+    db: DB,
+    user: User,
+    page: Annotated[int | None, Query(ge=1)] = None,
+    sheet: Annotated[str | None, Query(min_length=1, max_length=128)] = None,
+    row: Annotated[int | None, Query(ge=1)] = None,
+) -> list[Excerpt]:
+    if page is not None and sheet is None and row is None:
+        locator = Passage.page == page
+    elif page is None and sheet and row:
+        locator = (Passage.sheet == sheet) & (Passage.row == row)
+    else:
+        raise HTTPException(422, "Supply a page or a sheet and row")
+    sources = visible_files(user).where(SourceFile.id == file_id, SourceFile.status == "ready")
+    results = db.scalars(
+        select(Passage).where(
+            Passage.tenant_id == user.tenant_id,
+            locator,
+            Passage.file_id.in_(sources.with_only_columns(SourceFile.id)),
+        )
+    ).all()
+    if not results:
+        raise HTTPException(404, "Resource not found")
+    audit(db, request, user, "source.view", file_id)
+    return results
