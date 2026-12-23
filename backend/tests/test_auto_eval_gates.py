@@ -363,6 +363,16 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
     ]
     assert result["review_passed"] and result["comparison"]["base"]["calls"] == 1
     assert result["trust_level"] == "measured_local"
+    assert result["execution_completed"]
+    assert (
+        releases.verify_publish_gate(
+            SimpleNamespace(status="candidate", report=v3["report"], evaluation=result),
+            None,
+            current_release_run_id=v2["id"],
+            enforce_baseline=True,
+        )
+        is None
+    )
 
     if os.getenv("ESG_TEST_MPS") == "1":
         # Exercise real PEFT switching with disposable synthetic weights, never training.

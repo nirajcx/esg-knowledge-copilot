@@ -4,6 +4,8 @@ import hashlib
 import json
 import secrets
 from datetime import UTC, datetime
+from math import ceil
+from statistics import median
 from typing import Literal
 from uuid import UUID
 
@@ -187,8 +189,8 @@ def evaluate_submission(
         link_ok += sum(1 for ok in links if ok)
         latencies.append(float(cand.get("seconds", 0.0)))
     latencies.sort()
-    median_s = latencies[len(latencies) // 2] if latencies else 0.0
-    p95_s = latencies[int(0.95 * (len(latencies) - 1))] if latencies else 0.0
+    median_s = median(latencies) if latencies else 0.0
+    p95_s = latencies[ceil(0.95 * len(latencies)) - 1] if latencies else 0.0
     return {
         "evaluation_id": str(evaluation.id),
         "baseline_run_id": str(evaluation.baseline_run_id) if evaluation.baseline_run_id else None,
@@ -196,6 +198,7 @@ def evaluate_submission(
         "independent_set_sha256": evaluation.independent_set_sha256,
         "cases_count": evaluation.cases_count,
         "evaluation_source": eval_source,
+        "execution_completed": existing_result.get("execution_completed", False),
         "self_reported": self_reported,
         "trust_level": "self_reported_import" if self_reported else "measured_local",
         "lineage": existing_result.get("lineage"),
@@ -289,6 +292,11 @@ def verify_publish_gate(
     gate = run.evaluation
     if not gate:
         raise HTTPException(409, "Independent blinded evaluation required before publishing.")
+    if gate.get("evaluation_source") == "auto_local" and not gate.get("execution_completed"):
+        raise HTTPException(
+            409,
+            "Automatic evaluation execution is incomplete. Finish comparison before publishing.",
+        )
     if enforce_baseline:
         eval_baseline = gate.get("baseline_run_id")
         expected = str(current_release_run_id) if current_release_run_id else None

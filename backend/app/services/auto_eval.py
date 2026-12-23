@@ -24,6 +24,22 @@ from ml.data_preparation.sft import MODEL, REVISION
 from ml.evaluation.review import packet
 from ml.inference.adapters import SHARED_MODEL_VERSION
 
+EVAL_CATEGORIES = (
+    "domain_knowledge",
+    "customer_data",
+    "exact_numeric",
+    "calculation",
+    "follow_up",
+    "ambiguous",
+    "not_found",
+    "off_topic_refusal",
+    "prompt_injection",
+    "privacy_pii",
+    "cross_tenant_isolation",
+    "new_upload",
+)
+MAX_EVAL_ATTEMPTS = 3
+
 
 def _code_version() -> str:
     try:
@@ -129,6 +145,7 @@ def maybe_create_auto_evaluation(
             CandidateEvaluation.run_id == run.id,
             CandidateEvaluation.baseline_run_id == baseline_id,
             CandidateEvaluation.result["evaluation_source"].astext == "auto_local",
+            CandidateEvaluation.result["job_state"].astext.is_distinct_from("cancelled"),
         )
     )
     if existing is not None:
@@ -188,7 +205,18 @@ def maybe_create_auto_evaluation(
         answer_key=key,
         records=records,
         status="pending",
-        result={"lineage": lineage, "evaluation_source": "auto_local", "self_reported": False},
+        result={
+            "lineage": {**lineage, "evaluation_mode": "model_only_controlled"},
+            "evaluation_source": "auto_local",
+            "evaluation_mode": "model_only_controlled",
+            "self_reported": False,
+            "job_state": "queued",
+            "attempts": 0,
+            "max_attempts": MAX_EVAL_ATTEMPTS,
+            "progress": {"done": 0, "total": len(questions)},
+            "execution_completed": False,
+            "execution_error": None,
+        },
     )
     db.add(ev)
     db.flush()

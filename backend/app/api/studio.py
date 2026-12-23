@@ -17,7 +17,7 @@ from backend.app.services import auto_eval as auto_eval_service
 from backend.app.services import releases as release_service
 from backend.app.services import studio as service
 from backend.app.services.document_processing.examples import question_key
-from backend.app.services.eval_runner import run_comparison
+from backend.app.services.eval_runner import lease_active, run_comparison
 
 router = APIRouter(prefix="/api/studio/{dataset_id}", tags=["training studio"])
 releases_router = APIRouter(prefix="/api", tags=["releases"])
@@ -100,6 +100,9 @@ def eval_summary(ev: CandidateEvaluation):
     result = dict(ev.result or {})
     if ev.status == "pending":
         result.pop("comparison", None)
+        if result.get("job_state") == "running" and not lease_active(result, datetime.now(UTC)):
+            result["job_state"] = "retryable"
+            result["execution_error"] = "lease_expired"
     return {
         "id": ev.id,
         "run_id": ev.run_id,
@@ -370,6 +373,8 @@ def compare(
     )
     if not job or job.status != "pending" or job.result.get("execution_completed"):
         raise HTTPException(409, "No runnable comparison for this release and candidate.")
+    if job.result.get("job_state") == "failed" or lease_active(job.result, datetime.now(UTC)):
+        raise HTTPException(409, "Comparison is already running or has exhausted retries.")
     audit(db, request, user, "studio.compare", job.id)
     background.add_task(run_comparison, request.app.state, user.id, job.id)
     return {"id": job.id}
@@ -457,6 +462,40 @@ def get_evaluation(dataset_id: UUID, run_id: UUID, eval_id: UUID, db: DB, user: 
     if not ev:
         raise HTTPException(404, "Evaluation not found")
     return {**eval_summary(ev), "blind_packet": ev.blind_packet}
+
+
+@router.post("/runs/{run_id}/evaluations/{eval_id}/cancel")
+def cancel_evaluation(
+    dataset_id: UUID,
+    run_id: UUID,
+    eval_id: UUID,
+    request: Request,
+    db: DB,
+    user: Admin,
+):
+    lookup(db, user, dataset_id, run_id)
+    ev = db.scalar(
+        select(CandidateEvaluation)
+        .where(
+            CandidateEvaluation.id == eval_id,
+            CandidateEvaluation.dataset_id == dataset_id,
+            CandidateEvaluation.run_id == run_id,
+        )
+        .with_for_update()
+    )
+    if not ev:
+        raise HTTPException(404, "Evaluation not found")
+    res = dict(ev.result or {})
+    if res.get("evaluation_source") != "auto_local" or res.get("job_state") in (
+        "cancelled",
+        "failed",
+    ):
+        raise HTTPException(409, "Only active local comparisons can be cancelled.")
+    if ev.status != "pending" or res.get("execution_completed"):
+        raise HTTPException(409, "Completed or graded evaluations cannot be cancelled.")
+    ev.result = {**res, "job_state": "cancelled", "lease_until": None}
+    audit(db, request, user, "studio.eval.cancel", ev.id)
+    return eval_summary(ev)
 
 
 @router.post("/runs/{run_id}/evaluations/{eval_id}/grades")

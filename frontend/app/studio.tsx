@@ -70,9 +70,22 @@ type EvaluationResult = {
   evaluation_source?: string;
   execution_completed?: boolean;
   execution_error?: string;
+  job_state?: string;
+  attempts?: number;
+  max_attempts?: number;
+  progress?: { done: number; total: number };
   comparison?: Record<
     string,
-    { calls: number; seconds: number; statuses: Record<string, number> }
+    {
+      calls: number;
+      seconds: number;
+      median_seconds?: number;
+      p95_seconds?: number;
+      cited_cases?: number;
+      verified_links?: number;
+      total_links?: number;
+      statuses: Record<string, number>;
+    }
   >;
   self_reported?: boolean;
   trust_level?: string;
@@ -250,6 +263,37 @@ function Project({ group }: { group: Dataset }) {
   useEffect(() => {
     perform(load);
   }, []);
+  useEffect(() => {
+    if (
+      step !== 3 ||
+      busy ||
+      !state?.runs.some(
+        (run) =>
+          run.status === "candidate" &&
+          run.evaluations?.some(
+            (ev) =>
+              ev.status === "pending" &&
+              ["running", "queued"].includes(ev.result?.job_state || ""),
+          ),
+      )
+    )
+      return;
+    let active = true;
+    const timer = window.setTimeout(() => {
+      api<State>(base)
+        .then((data) => {
+          if (active) set(data);
+        })
+        .catch((err) => {
+          if (active) warn(problem(err));
+        });
+    }, 5000);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [base, busy, state, step]);
+
   const mutate: Mutate = async (suffix, data, message, target) =>
     perform(async () => {
       const result = await api<unknown>(base + suffix, data);
@@ -1231,19 +1275,32 @@ function Version({
         <div className="mt-5 border-t border-gray-200 pt-4">
           <h4>Independent evaluation &amp; release gate</h4>
           {run.status === "candidate" && (
-            <div>
+            <div className="mb-3 flex flex-wrap gap-2 items-center">
               {local?.status === "pending" && (
                 <p>
-                  Local comparison ·{" "}
+                  Local comparison{" "}
+                  <span className="badge">
+                    {local.result?.job_state ||
+                      (local.result?.execution_completed
+                        ? "completed"
+                        : "queued")}
+                  </span>
+                  {local.result?.progress &&
+                    ` · ${local.result.progress.done}/${local.result.progress.total} cases`}
+                  {local.result?.attempts != null &&
+                    local.result.attempts > 0 &&
+                    ` · attempt ${local.result.attempts}/${local.result.max_attempts ?? 3}`}
+                  {" · "}
                   {local.result?.execution_completed
                     ? "Ready for blinded review"
                     : local.result?.execution_error ||
-                      "Awaiting results. Refresh Studio to check progress."}
+                      "Refresh Studio to check progress."}
                 </p>
               )}
               <button
                 className="secondary"
                 type="button"
+                disabled={local?.result?.job_state === "running"}
                 onClick={() =>
                   mutate(
                     base + "compare",
@@ -1252,8 +1309,31 @@ function Version({
                   )
                 }
               >
-                Run local comparison
+                {local?.result?.execution_error
+                  ? "Retry comparison"
+                  : "Run local comparison"}
               </button>
+              {local &&
+                local.status === "pending" &&
+                !local.result?.execution_completed &&
+                ["queued", "running", "retryable"].includes(
+                  local.result?.job_state || "queued",
+                ) && (
+                  <button
+                    className="secondary"
+                    type="button"
+                    onClick={() =>
+                      confirm("Cancel this local comparison?") &&
+                      mutate(
+                        `${base}evaluations/${local.id}/cancel`,
+                        {},
+                        "Evaluation comparison cancelled.",
+                      )
+                    }
+                  >
+                    Cancel comparison
+                  </button>
+                )}
             </div>
           )}
           {gate?.comparison &&
