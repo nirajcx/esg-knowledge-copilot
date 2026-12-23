@@ -1,0 +1,129 @@
+"""Tenant-owned records use composite foreign keys to prevent cross-tenant links."""
+
+from datetime import datetime
+from uuid import UUID, uuid4
+
+from pgvector.sqlalchemy import Vector
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Index,
+    UniqueConstraint,
+    func,
+)
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Organization(Base):
+    __tablename__ = "organizations"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    name: Mapped[str] = mapped_column(unique=True)
+
+
+class Account(Base):
+    __tablename__ = "accounts"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        CheckConstraint("role IN ('admin','analyst')"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id"))
+    username: Mapped[str] = mapped_column(unique=True)
+    password_hash: Mapped[str] = mapped_column(deferred=True)
+    role: Mapped[str]
+    finance: Mapped[bool] = mapped_column(default=False)
+    active: Mapped[bool] = mapped_column(default=True)
+
+    @property
+    def groups(self) -> tuple[str, ...]:
+        return ("staff", "finance") if self.finance else ("staff",)
+
+
+class Dataset(Base):
+    __tablename__ = "datasets"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "name"),
+        CheckConstraint("access_group IN ('staff','finance')"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID] = mapped_column(ForeignKey("organizations.id"))
+    name: Mapped[str]
+    access_group: Mapped[str]
+
+
+class SourceFile(Base):
+    """Each accepted upload adds one version to an append-only dataset and doubles as a job."""
+
+    __tablename__ = "source_files"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "dataset_id"], ["datasets.tenant_id", "datasets.id"]),
+        ForeignKeyConstraint(["tenant_id", "uploaded_by"], ["accounts.tenant_id", "accounts.id"]),
+        UniqueConstraint("tenant_id", "id"),
+        UniqueConstraint("tenant_id", "dataset_id", "sha256"),
+        UniqueConstraint("tenant_id", "dataset_id", "version"),
+        CheckConstraint("status IN ('queued','processing','ready','failed')"),
+        Index("ix_jobs_due", "status", "available_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    dataset_id: Mapped[UUID]
+    uploaded_by: Mapped[UUID]
+    version: Mapped[int]
+    filename: Mapped[str]
+    sha256: Mapped[str]
+    content: Mapped[bytes] = mapped_column(deferred=True)
+    status: Mapped[str] = mapped_column(default="queued")
+    attempts: Mapped[int] = mapped_column(default=0)
+    error: Mapped[str | None]
+    warnings: Mapped[list[str]] = mapped_column(JSONB, default=list)
+    pages: Mapped[int] = mapped_column(default=0)
+    passage_count: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    available_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+    request_id: Mapped[UUID]
+
+
+class Passage(Base):
+    __tablename__ = "passages"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "file_id"], ["source_files.tenant_id", "source_files.id"]
+        ),
+        Index("ix_passage_file", "tenant_id", "file_id"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    file_id: Mapped[UUID]
+    text: Mapped[str]
+    section: Mapped[str | None]
+    page: Mapped[int | None]
+    sheet: Mapped[str | None]
+    row: Mapped[int | None]
+    fields: Mapped[dict | None] = mapped_column(JSONB)
+    bge_small_v15: Mapped[list[float] | None] = mapped_column(Vector(384), deferred=True)
+
+
+class AuditEvent(Base):
+    __tablename__ = "audit_events"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "actor_id"], ["accounts.tenant_id", "accounts.id"]),
+        Index("ix_audit_tenant_time", "tenant_id", "created_at"),
+        {"implicit_returning": False},
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    actor_id: Mapped[UUID]
+    request_id: Mapped[UUID]
+    action: Mapped[str]
+    target_id: Mapped[UUID | None]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

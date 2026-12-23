@@ -1,0 +1,21 @@
+name: esg-copilot
+services:
+  db:
+    image: pgvector/pgvector:pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
+    environment:
+      POSTGRES_DB: esg
+      POSTGRES_PASSWORD: ${ESG_OWNER_PASSWORD:?Run scripts.init_env first}
+      API_PASSWORD: ${ESG_API_PASSWORD:?Run scripts.init_env first}
+      WORKER_PASSWORD: ${ESG_WORKER_PASSWORD:?Run scripts.init_env first}
+    ports:
+      - "127.0.0.1:${ESG_DB_PORT:-55432}:5432"
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ./infrastructure/init.sql:/docker-entrypoint-initdb.d/01-roles.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "esg"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+volumes:
+  postgres:
