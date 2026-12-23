@@ -368,7 +368,7 @@ Append one dated entry for each material failure, experiment or design decision.
 
 **Interview takeaway.** “Testing your own prompt-injection filter with zero-width characters and paraphrased directives immediately exposes why regex rules must be paired with strict prompt separation, quote verification, least-privilege DB policies and honest human grading.”
 
-## 13. Integration audit and browser verification, 23 December 2026
+## 16b. Integration audit and browser verification, 23 December 2026
 
 **Failure and fix.** The browser proxy rejected the new releases, grading, publish, rollback and deletion paths before FastAPI. Added exact routes and matching size limits while retaining origin checks. Oversized normalized blind forms now fail during import. Invalid evaluation input no longer echoes raw validation data. Baselines cannot reference the candidate itself.
 
@@ -379,3 +379,91 @@ Live registry labels could outlast group access in history. New turns omit them 
 **Verification.** Ruff passed and 123 files matched formatting. Default pytest passed 204 with 21 skipped in 1.26s. Full offline PostgreSQL, Chrome, BGE and MPS suite passed 225 with no skips in 53.84s. TypeScript and production build passed. Alembic reported 0007 head with no drift. Four notebooks passed static syntax and clean-output checks with training disabled in 04. No training ran. The step-10 checklist now waits for report creation and pauses before checkpoint overwrite.
 
 **Limits.** Synthetic browser fixtures do not measure model quality. Imported call counts and evidence checks need independent verification. The private [challenge protocol](generator_challenge.md), human grading, hosted resume run, dynamic tenant inference and physical purge remain open.
+
+## 17. Real tenant-specific LoRA adapter serving on 24 December 2026
+
+**Observed problem.** Previously, published tenant releases were registry metadata pointers only (`serving_mode="registry_only_extractive"`). Tenant adapter weights were validated on upload and discarded, so chat could only run the shared Stage B model or extractive replies.
+
+**Decision.**
+- Added [adapter_store.py](../backend/app/services/adapter_store.py) for immutable, tenant/dataset/run-scoped artifact storage (`data/tenant_adapters/<tenant>/<dataset>/<run>/<sha256>/`, gitignored and outside `frontend/public`). Writes are atomic (`tempfile.mkdtemp` → `fsync` → `0700`/`0600` → `os.replace`) with cleanup on error, symlink/path-traversal rejection, strict `adapter_config.json` and safetensors envelope checks, and SHA-256 verification on both registration and load. Pickle/PyTorch checkpoint formats are rejected.
+- Added [adapters.py](../ml/inference/adapters.py) implementing `AdapterManager`: one shared pinned `Qwen/Qwen2.5-1.5B-Instruct` base model on Apple MPS offline, bounded LRU cache (`max_loaded_adapters=4`), single-lock serialization across load/switch/generate/evict so concurrent requests can never touch another tenant's adapter, and explicit eviction wired into publish replacement, rollback, retire, cancel, and source deletion.
+- Added `GET /api/models` and explicit `model` selection (`auto`, `retrieval_only`, `shared`, `tenant:<run_id>`) to [chat.py](../backend/app/api/chat.py), [conversations.py](../backend/app/api/conversations.py), Next.js proxy and [chat.tsx](../frontend/app/chat.tsx). Source scope and model selection are separate controls. Every reply reports honest `serving_mode`, `model_version`, and `fallback_reason`, never misattributing extractive or shared responses to a tenant adapter. Saved turns preserve actual `model_version` and `serving_mode` while stripping transient `active_adapter`.
+
+**Verification.**
+- `uv run --locked ruff check .` and `uv run --locked ruff format --check .` passed (128 files).
+- `uv run --locked pytest -q` passed **215 passed, 22 skipped in 1.93s**.
+- `uv run --locked alembic current` (`0007 (head)`) and `uv run --locked alembic check` (`No new upgrade operations detected.`).
+- `npm --prefix frontend run check` and `npm --prefix frontend run build` passed.
+- `ESG_TEST_POSTGRES=1 uv run --offline --locked pytest backend/tests/test_tenant_adapters.py backend/tests/test_releases.py -q --tb=short` passed **8/8 in 29.55s** (two-tenant isolation, cross-tenant/cross-group 404, concurrent serialization, LRU eviction, missing/corrupted fallback, historical attribution, rollback/retire/delete eviction).
+- **Real offline MPS verification (no training):** stored the verified synthetic Colab T4 tenant adapter (`068f71ec-48fa-4618-8f77-1e75e43c3932`, SHA-256 `4284d21c62aa4d6f...`, config SHA-256 `a9b1c0f1a6a80b51...`), loaded one shared Qwen base + `shared_sft` (`7.99s`), switched to `t_f34a2bebd334f651101e41f7` (`0.77s`), confirmed `layer0.q_proj.lora_B` norm differed (`shared=0.153205` vs `tenant=0.017678`), confirmed distinct generated outputs, and evicted cleanly back to `['shared_sft']`.
+
+**Remaining limits.** Mocked backend tests cover API/concurrency/eviction deterministically; the real MPS check proves genuine weight loading and switching on synthetic Colab weights, not domain accuracy. Independent human grading, browser E2E update for the model selector and physical blob purge remain open.
+
+**Interview takeaway.** “Serving thousands of customer models safely means one frozen base model, immutable SHA-256-verified LoRA adapters, a single lock preventing cross-tenant switching races, LRU memory bounds, immediate eviction on delete or rollback, and honest fallback attribution whenever verification fails.”
+
+## 18. Evidence-grounded multi-sentence verifier and 18-case regression audit on 24 December 2026
+
+**Observed problem.** On the 18-case shared-generator run (`challenge-20261223-bge`, now labeled a **regression benchmark**), Stage B hit `16/18` document-level citation syntax, yet `0/18` drafts passed the single-passage verbatim check and all `6` adversarial near-matches retrieved passages within `distance <= 0.35`.
+
+**Root-cause diagnosis (aggregate only).**
+- Base: `18/18` missing citations.
+- Stage B: `10` answerable drafts (`5` single-source, `5` multi-source), `6` adversarial drafts (`4` single-source, `2` multi-source), `2` missing citations. Among cited drafts: `10/16` negation/condition mismatch, `2/16` numeric mismatch, `16/16` non-verbatim.
+- Retrieval overlap: `answered` (`n=12`) had BGE distance `0.1911–0.3078` / lexical overlap `0.182–0.692`; `not_found` (`n=6`) had distance `0.1989–0.3366` / overlap `0.111–0.583`. Tightening `max_distance` would overfit one case.
+
+**Decision.**
+- Added `verify_grounded_draft()` in [evidence.py](../backend/app/services/evidence.py) supporting safe multi-sentence and multi-source verbatim replies with per-sentence citation checks, citation remapping, numeric consistency, and negation/condition/obligation preservation. Wired into [chat.py](../backend/app/api/chat.py).
+- Added general framework/standard token matching (`GRI`, `BRSR`, `CSRD`, `ESRS`, `TCFD`, `ISSB`, `CDP`, `SBTi`, `IPCC`, `GHG Protocol`, `ISO ####`) in [retrieval.py](../backend/app/services/retrieval.py). Left `max_distance=0.35` unchanged to avoid overfitting.
+- Added synthetic positive and negative tests in [test_evidence_verifier.py](../backend/tests/test_evidence_verifier.py).
+
+**Verification.**
+- `uv run --locked ruff check .` and `uv run --locked ruff format --check .` passed (129 files).
+- `uv run --locked pytest -q` passed **220 passed, 22 skipped in 1.95s**.
+- 18-case replay: Base `0/18` accepted (`missing_citation: 18`); Stage B `0/18` accepted (`missing_citation: 15`, `unsupported_paraphrase: 3`), **`0/6` adversarial false positives**.
+- 50-case paired evaluation (`application-20261223T204655845789Z` vs `closed-20261223T160342990230Z`): **zero regressions** (`39/40` answered, `1/40` partial, `48/50` status, `40/40` valid links, `0` generator calls, `0.013/0.201 s` Base, `0.013/0.213 s` Stage B).
+
+**Interview takeaway.** “Refusing to loosen a safety guard or overfit a retrieval threshold to 18 cases is good science: per-sentence verification exposed that 15/18 Stage B drafts left non-final sentences uncited, proving why the next real win is per-sentence citation training or an independent entailment verifier — not weaker checks.”
+
+## 19. Automatic evaluation jobs and hardened publication gates on 24 December 2026
+
+**Observed gaps.** Manual JSON evaluation packs allowed optional `baseline_run_id`, risking stale comparisons after another version was published. Imported `generator_calls` and `link_checks` were not labeled as self-reported, and publication overrides did not distinguish synthetic demo overrides from production approvals.
+
+**Decision.**
+- Added [auto_eval.py](../backend/app/services/auto_eval.py) to create a deduplicated pending blinded evaluation automatically when a candidate completes registration, recording immutable provenance (`eval_set_sha256`, `dataset_id`, `snapshot_digest`, candidate/baseline adapter SHA-256, `base_model`, `base_revision`, `code_version`, `runtime_env`, `first_publication`). Never invents human grades and never exposes `answer_key`/`records`/arm labels.
+- Hardened [releases.py](../backend/app/services/releases.py) and [studio.py](../backend/app/api/studio.py) with `enforce_baseline=True` stale-evaluation rejection, expanded non-overridable hard blockers (`pii_leakage`, `cross_tenant_leakage`, `prompt_injection`, `source_integrity`), `override_kind` (`synthetic_demo` vs `production_admin`), `self_reported` trust labeling for manual imports, and separated `automated_metrics` / `human_grades` / `ai_assisted_review`.
+- Updated [studio.tsx](../frontend/app/studio.tsx) with trust badges, `X / Y graded` progress counter, first-publication indicator, and `override_kind` selector.
+
+**Verification.**
+- `uv run --locked ruff check .` and `uv run --locked ruff format --check .` passed (131 files).
+- `uv run --locked pytest -q` passed **228 passed, 23 skipped in 2.72s**.
+- `npm --prefix frontend run check && npm --prefix frontend run build` passed.
+- `ESG_TEST_POSTGRES=1 uv run --offline --locked pytest backend/tests/test_auto_eval_gates.py backend/tests/test_releases.py -q --tb=short` passed **13/13 in 11.76s**.
+- `uv run --locked alembic current` (`0007 (head)`) and `uv run --locked alembic check` (`No new upgrade operations detected.`).
+
+**Interview takeaway.** “Binding every evaluation to the exact active release ID, flagging manual uploads as self-reported, and refusing stale or hard-blocked promotions closes the race conditions that turn a quality gate into theater.”
+
+## 20. Dashboard observability, per-answer trace and Studio estimates on 24 December 2026
+
+**Observed gaps.** `GET /api/overview` lacked per-status breakdowns (`answered`/`partial`/`refused`/`needs_clarification`), `questions_today`, `p95_ms`, `generator_calls`, `published_models`, and illustrative cost estimates. Chat answers had no expandable per-answer trace, and Studio lacked an explicit duration estimate based on our measured T4 rate.
+
+**Decision.**
+- Extended `GET /api/overview` in [library.py](../backend/app/api/library.py) while keeping strict `owner_id == user.id` / `tenant_id == user.tenant_id` scoping and PostgreSQL RLS so no user can ever see another user's private conversations or restricted sources.
+- Updated [page.tsx](../frontend/app/page.tsx) with the expanded dashboard grid and explicit "not billed usage" cost disclaimer.
+- Added an expandable **Answer trace** panel per turn in [chat.tsx](../frontend/app/chat.tsx) showing model version, serving mode, fallback reason, request ID, latency, sources count, and helper calls.
+- Added ~`2.5 s/update` illustrative Colab T4 duration estimate and explicit "local handoff only — no GPU starts automatically" copy in [studio.tsx](../frontend/app/studio.tsx), plus mobile checksum wrapping rules in [style.css](../frontend/app/style.css).
+
+**Verification.** `ruff check` + `format` passed (131 files); default pytest **228 passed, 23 skipped**; Postgres (`test_conversations`, `test_studio`, `test_postgres`) **20 passed, 2 skipped**; `frontend run check && build` passed; `alembic current` (`0007 head`) and `alembic check` clean.
+
+## 21. Defensive security review, credential hardening and load baseline on 24 December 2026
+
+**Findings & fixes.**
+- Tracked secret scan (`git grep`) found **zero** private keys/API tokens and **one** hardcoded public starter password in [seed_demo.py](../scripts/seed_demo.py). Replaced with `secrets.token_urlsafe(20)` (optional `ESG_DEMO_ADMIN_PASSWORD` override only when explicitly supplied) and updated [test_demo.py](../backend/tests/test_demo.py).
+- Added dry-run-by-default [retention_purge.py](../scripts/retention_purge.py) for auditable cleanup eligibility of retired/cancelled local adapter artifacts without deleting anything unless `--execute` is explicitly provided.
+- Created [submission_security_checklist.md](submission_security_checklist.md) documenting OWASP Web/API/LLM mappings, lockfile checks (`uv lock --check --offline`), and remaining production gaps honestly (no compliance or pen-test claim).
+
+**Verification.** `uv lock --check --offline` (72 packages); `ruff check` + `format` (133 files); default pytest **228 passed, 23 skipped in 1.97s**; `retention_purge` dry-run (`deleted_sources_count: 0`, `eligible_run_artifacts: []`); `alembic 0007 (head)` zero drift; `load_testing.benchmark` **192/192 passed, 0 failures** (`search` 1,500 rows / 4 clients: `30.19 QPS`, median `128.5 ms`, p95 `148.5 ms`).
+
+## 24 December 2026 integration review
+
+Studio exposed queued comparison placeholders as gradeable answers. The API now rejects grades until execution completes and the browser excludes unexecuted jobs from grading. Imported results remain self-reported. Automatic job creation does not run inference.
+
+The browser release fixture now supplies the prior published ID. The model selector exposed a mobile width regression. The composer constrains its flex children and the workflow checks the 390 px viewport. A long synthetic session could also trigger the user rate limit, so the test allows a window to expire without changing application limits.

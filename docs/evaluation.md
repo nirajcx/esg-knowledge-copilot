@@ -168,3 +168,41 @@ Added a checksum-verified, pickle-free IEEE-754 float32 BGE index (`shared_bge_s
 ### 50-case regression check after shared BGE
 
 Re-ran `ml.evaluation.application` (`application-20261223T174119769087Z`) paired with `closed-20261223T160342990230Z`: **zero regressions** across all 50 cases (`39/40` answered, `1/40` partial, `2/2` clarifications, `5/6` not found, `2/2` refused, `48/50` exact status match, `40/40` valid links, `0` generator calls; median/p95 `0.013/0.152 s` base and `0.011/0.162 s` Stage B).
+
+## Evidence-grounded verifier and 18-case regression root-cause analysis, 24 December 2026
+
+> **Holdout notice:** The 18-question challenge (`challenge-20261223-bge`) has now been inspected at the aggregate failure-category level and is therefore treated as a **regression benchmark**, not an untouched final holdout. Historical files were left untouched.
+
+### Aggregate draft failure categories (frozen 18-case BGE run)
+
+| Category | Base (`n=18`) | Stage B (`n=18`) |
+|---|---:|---:|
+| Missing citation (document-level `check_reply`) | 18 | 2 |
+| Multi-source drafts (`answered` / `not_found`) | 0 / 0 | 5 / 2 |
+| Single-source drafts (`answered` / `not_found`) | 0 / 0 | 5 / 4 |
+| Negation/condition mismatch vs cited text | — | 10/16 (6 multi, 4 single) |
+| Numeric inconsistency vs cited text | — | 2/16 (1 multi, 1 single) |
+| Paraphrased / synthesized (non-verbatim) | — | 16/16 (7 multi, 9 single) |
+
+### Why we did NOT tune BGE `max_distance`
+
+Measuring aggregate cosine distances and lexical overlap on `challenge-20261223-bge` showed near-complete overlap between true answers and adversarial near-matches:
+- `answered` (`n=12`): BGE distance `0.1911–0.3078`, lexical overlap `0.182–0.692`.
+- `not_found` (`n=6`): BGE distance `0.1989–0.3366`, lexical overlap `0.111–0.583`.
+
+Tightening `max_distance` to `0.31` would only drop one adversarial case by overfitting to the 18-case regression set. We kept `max_distance=0.35` unchanged and instead added general **framework/standard token matching** (`GRI`, `BRSR`, `CSRD`, `ESRS`, `TCFD`, `ISSB`, `CDP`, `SBTi`, `IPCC`, `GHG Protocol`, `ISO ####`) in [retrieval.py](../backend/app/services/retrieval.py).
+
+### Multi-sentence evidence-grounded verifier
+
+Added `verify_grounded_draft()` in [evidence.py](../backend/app/services/evidence.py) and wired it into [chat.py](../backend/app/api/chat.py). It accepts **multi-sentence and multi-source verbatim replies** with citation remapping (`[S1]`, `[S2]`) while rejecting any sentence with missing/invalid citations, numeric inconsistency, stripped negation/condition/obligation words (`not`, `no`, `never`, `except`, `unless`, `only`, `must`, `shall`, `required`, etc.), or unsupported paraphrases.
+
+### Before/after regression results
+
+| Benchmark | Before | After |
+|---|---:|---:|
+| 18-case Base valid syntax / accepted / adv. false pos. | 0/18 / 0/18 / 0/6 | 0/18 / 0/18 / 0/6 (`missing_citation: 18`) |
+| 18-case Stage B valid syntax / accepted / adv. false pos. | 16/18 / 0/18 / 0/6 | 16/18 / 0/18 / 0/6 (`missing_citation: 15`, `unsupported_paraphrase: 3`) |
+| 18-case median / p95 seconds (Base / Stage B) | 5.775/6.079 / 3.373/6.043 | 5.775/6.079 / 3.373/6.043 |
+| 50-case dev regression (`application-20261223T204655845789Z`) | 39/40 answered, 1 partial, 48/50 status, 40/40 links, 0 gen calls | **39/40 answered, 1 partial, 48/50 status, 40/40 links, 0 gen calls** (0.013/0.201 s Base, 0.013/0.213 s Stage B) |
+
+**Honest takeaway.** Per-sentence verification caught that **15 of 18** Stage B drafts omitted citations on non-final sentences and **3 of 18** contained unsupported paraphrases, keeping **adversarial false positives at 0/6** and **unsupported accepted answers at 0/18**. Increasing generated-answer acceptance safely requires training the model to emit per-sentence inline citations and exact verbatim quotes (or an independently validated entailment verifier), **not** loosening the guard. Independent human grades remain pending (`0/100` on 50-case, `0/36` on 18-case).

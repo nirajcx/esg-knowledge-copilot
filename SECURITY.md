@@ -21,7 +21,7 @@ IDs follow the [OWASP Top 10 for web applications, 2025](https://owasp.org/Top10
 | A05 | Parameterized database queries and plain-text rendering | Expand malicious file and input tests |
 | A06 | Separate database roles, explicit review before queueing and RLS-constrained soft-delete (`status='deleted'`) | Isolate parsers, limit worker access and add physical blob purge/crypto-shredding |
 | A07 | Expiring credentials, login throttling and HttpOnly cookies | Logout clears the cookie only. Add token revocation and stronger account controls |
-| A08 | Source digests, immutable run inputs, hard evaluation gates, lineage freshness checks and auto-retirement on source deletion | Authenticate artifact producers and verify deployment lineage for dynamic weight loading |
+| A08 | Source digests, immutable run inputs, hard evaluation gates, lineage freshness checks, auto-retirement on source deletion, immutable SHA-256-verified tenant adapter storage (`0700`/`0600`, no symlinks, safetensors/JSON config only) and explicit cache eviction on rollback/retire/delete | Authenticate external artifact producers and add cryptographic signing for multi-node deployments |
 | A09 | Request IDs and restricted audit writes | Centralize redacted logs, retention and alerting |
 | A10 | Bounded retries, validation errors and unavailable-service responses | Test partial outages, timeout handling and recovery |
 

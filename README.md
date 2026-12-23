@@ -14,7 +14,7 @@ make backend
 
 This initializes local secrets once, starts PostgreSQL 17 with pgvector on loopback port 55432, applies Alembic migrations, seeds two organizations, then starts one worker and the API. The API listens on [127.0.0.1:8000](http://127.0.0.1:8000/docs). Check [readiness](http://127.0.0.1:8000/health/ready) and [OpenAPI](http://127.0.0.1:8000/openapi.json). Stop the API and worker with Ctrl+C. Use `docker compose stop db` to stop the database while preserving the volume.
 
-- Fresh local demos use `admin` / `Admin@123` for the Northwind administrator. This public default is for loopback demos only. Existing installations keep their credentials across restarts. See ignored `data/demo-accounts.json` for all accounts. Both administrators have upload and Finance access. Each tenant also has an `.analyst` with staff access and a `.finance` reader with both groups. No customer files are seeded.
+- Fresh local demos generate unique random 20-byte credentials (no hardcoded default password) stored in ignored `data/demo-accounts.json` (`0600`). Existing installations keep their credentials across restarts. Both administrators have upload and Finance access. Each tenant also has an `.analyst` with staff access and a `.finance` reader with both groups. No customer files are seeded.
 - The ignored `.env` holds independent owner, API, worker and JWT secrets. See [.env.example](.env.example) for names and defaults. Keep these files private. Database role passwords initialize once on an empty volume. Changing environment values alone does not rotate credentials.
 - Use `ESG_DB_PORT` for a different local port. Internal database host and name default to `127.0.0.1` and `esg`. Keep the demo on loopback. The setup has no TLS termination, antivirus or managed encryption at rest.
 
@@ -91,9 +91,9 @@ See the [security review](SECURITY.md) for trust boundaries, current controls an
 
 **Finished.** Migration 0007 supports scoped soft deletion. Training Studio supports reviewed exports, result registration, blinded A/B grading, publication and rollback. Use the [Studio guide](docs/training_studio.md) for pack fields and blockers.
 
-**Mocked.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer. Its `serving_mode="registry_only_extractive"` means tenant weights are never loaded. A live `active_adapter` label describes the registry. Only accepted generated text receives a generator `model_version`.
+**Mocked.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer and persists verified adapter weights in the local immutable store (`data/tenant_adapters/`). When inference is enabled and the artifact verifies, `serving_mode` reports `lora_on_demand` / `tenant_adapter`; otherwise it reports `registry_only_extractive` or `fallback_extractive` with `fallback_reason`. Only accepted generated text receives a generator `model_version`.
 
-**Missing.** Dynamic tenant inference, [hosted synthetic recovery evidence](docs/colab_tenant_checklist.md), [independent generator evaluation](docs/generator_challenge.md), human sign-off and physical data purge remain open.
+**Missing.** Independent human grading on the blinded forms, [hosted multi-tenant capacity validation](SCALING.md), automatic execution of queued model comparisons and physical data purge remain open.
 
 ### Release API examples
 

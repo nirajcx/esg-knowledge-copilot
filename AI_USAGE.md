@@ -16,3 +16,7 @@ No independent sign-off is claimed. Review the changes and generated examples, r
 ## Release workflow review
 
 Gemini assisted with the registry, grading, deletion and documentation changes. Codex audited the integration, tightened rollback and history handling, updated browser routing and extended synthetic tests. Human review remains open for the changes, evidence quality, source permissions and final claims. Synthetic fixture values are excluded from model results.
+
+## Final integration
+
+Antigravity assisted with tenant inference, citation checks, evaluation scheduling, dashboard changes and submission materials. Codex reviewed the integration and corrected queued grading, the browser baseline fixture, mobile overflow and test pacing. Independent grading and developer sign-off remain outstanding.
