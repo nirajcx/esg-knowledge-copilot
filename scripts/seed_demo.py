@@ -14,13 +14,15 @@ from backend.app.db.models import Account, Dataset, Organization
 
 
 def demo_credentials():
+    """Generate unique high-entropy local credentials (no hardcoded default password)."""
     passwords = {
         f"{tenant}.{role}": token_urlsafe(20)
         for tenant in ("northwind", "contoso")
         for role in ("admin", "analyst", "finance")
         if (tenant, role) != ("northwind", "admin")
     }
-    return {"admin": "Admin@123", **passwords}
+    admin_pw = os.environ.get("ESG_DEMO_ADMIN_PASSWORD") or token_urlsafe(20)
+    return {"admin": admin_pw, **passwords}
 
 
 def seed(db: Session, passwords: dict[str, str]):
