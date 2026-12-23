@@ -127,3 +127,46 @@ class AuditEvent(Base):
     action: Mapped[str]
     target_id: Mapped[UUID | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Conversation(Base):
+    __tablename__ = "conversations"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "owner_id"], ["accounts.tenant_id", "accounts.id"]),
+        UniqueConstraint("tenant_id", "owner_id", "id"),
+        Index("ix_conversation_owner", "tenant_id", "owner_id", "updated_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    owner_id: Mapped[UUID]
+    title: Mapped[str]
+    turn_count: Mapped[int] = mapped_column(default=0)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class Turn(Base):
+    """One immutable question/answer pair. Only the owner's feedback is editable."""
+
+    __tablename__ = "chat_turns"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["tenant_id", "owner_id", "conversation_id"],
+            ["conversations.tenant_id", "conversations.owner_id", "conversations.id"],
+            ondelete="CASCADE",
+        ),
+        UniqueConstraint("conversation_id", "position"),
+        CheckConstraint("rating IN ('up','down')"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    owner_id: Mapped[UUID]
+    conversation_id: Mapped[UUID]
+    position: Mapped[int]
+    question: Mapped[str]
+    scope: Mapped[str]
+    response: Mapped[dict] = mapped_column(JSONB)
+    context: Mapped[dict | None] = mapped_column(JSONB)
+    latency_ms: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    rating: Mapped[str | None]
+    reason: Mapped[str | None]
