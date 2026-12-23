@@ -64,3 +64,54 @@ The original ZIP, its four members and the final recovery checkpoint are stored 
 | `resume.pt` | `073d37b9ddb1b504a45d9ee58ba87c821c22dfe328cb10d7d1c0cbd6083a5676` |
 
 Keep this adapter as the Stage A baseline. Use a separate output directory for supervised fine-tuning. The recovery file was verified by digest only. No checkpoint was deserialized on the Mac.
+
+## Stage B — supervised fine-tuning
+
+[Notebook 03](ml/notebooks/03_supervised_finetuning.ipynb) continues the verified Stage A adapter on the [internal supervised dataset](KNOWLEDGE_BASE.md#internal-supervised-dataset). The pack includes the parent weights. Preserve the Stage A archive separately. The developer completed sections 9–11 on Colab.
+
+1. Start a fresh private interactive free Colab T4 or Kaggle GPU session. Use only `esg_sft.zip` from build d747c663e6f7dcf0. Sections 1–4 check the environment, archive, parent adapter and split integrity.
+2. Sections 5–8 use the Qwen chat template, mask the prompt and padding, load the CPT adapter as trainable and evaluate it on assistant answer tokens including citations and the end marker. The preview stops before optimization. An oversized sequence stops the run without silent truncation.
+3. For training enable RUN_TRAINING in section 3. Run section 9 once. A fresh AdamW optimizer uses a peak learning rate of 0.00002, 26 warmup updates and a single epoch of 260 updates. Resume only with a matching SFT recovery checkpoint and digest.
+4. Sections 10–11 reload the updated adapter directly on the original base and export an independent ZIP. Compare answer loss, subgroup loss and paired greedy generations with the CPT baseline. The sample covers one example per validation task. Exact text and citation-label agreement are diagnostic only. Preserve the CPT version if the SFT regression checks fail. Review the private held-out cases separately before publication.
+
+### Stage B console results before reload
+
+Run `esg-sft-20261222-200057` completed 260 optimizer updates in 847.7 seconds with 3.02 GiB peak allocation. All logged step losses were finite. The log shows 26 writes to one recovery file. Its final reported SHA-256 is `f079de0107f19790d8e579c5b805fc12af08eddb5ff76c209ed06c4314a2fa4e`.
+
+| Answer loss | Examples | Targets | CPT | SFT |
+|---|---:|---:|---:|---:|
+| Guidance | 15 | 560 | 0.273870 | 0.108088 |
+| Workbook | 231 | 7,039 | 1.461875 | 0.592159 |
+| Behavior | 1 | 22 | 3.855087 | 3.884098 |
+| All, weighted by targets | 247 | 7,621 | 1.381488 | 0.566092 |
+
+Answer perplexity fell from 3.980820 to 1.761370. Workbook questions supply 92.4% of the validation targets. Behavior loss increased on the only example, leaving behavior quality uncertain. After reload, aggregate and group losses matched section 9 exactly. The downloaded report reproduced the console results.
+
+### Stage B generation review before export
+
+The Colab log matched the local reference targets for the first validation example in each of 11 tasks. Exact response matches rose from 0 to 2. Citation set matches rose from 1 to 7. The CPT match came from correctly omitting citations on the only case without records. On the ten cases with evidence, matching label sets rose from 0 to 7. These counts measure formatting and label agreement on a small diagnostic sample. They do not establish factual accuracy or generalization to the private holdout.
+
+| Task | SFT result |
+|---|---|
+| Guidance and lookup | Matched both reference answers exactly. |
+| Unit check | Correct factor and litre basis, omitted the numerator unit. |
+| Selection | Selected the correct kilometre row, omitted the factor and comparison with miles. |
+| Year | Accepted a 2025 factor for 2023 and mislabeled its source. |
+| Audit and scope | Both classifications were correct. |
+| Missing quantity | Declined to calculate, confused missing activity with missing units and conflated two unrelated rows. |
+| Record | Correct scope and factor, omitted the requested worksheet and row. |
+| Calculator | Correct factor, omitted the activity input. |
+| Supplier nonresponse | Invented zero and cited a nonexistent record. |
+
+Keep this adapter as an experiment. Block publication until missing evidence, mismatched years and unsupported citations are handled and independently retested. Keep the final 50 cases separate from remediation examples.
+
+### Stage B export verification
+
+The archive and its four files are stored under the ignored directory `data/artifacts/sft/esg-sft-20261222-200057/`. The download matched the Colab SHA-256. The report matched the parent CPT archive and SFT pack digests. The adapter configuration and weight checksums matched the report. The 4,372,840-byte weights contain 112 LoRA tensors with 1,089,536 parameters. The token-weighted training loss recalculated from 260 updates was 0.875759 over 63,436 assistant targets. Both sets of diagnostic responses were checked against the corresponding local validation records.
+
+| File | SHA-256 |
+|---|---|
+| `esg-sft-20261222-200057.zip` | `352d25f618f3a52eba5154aab4fad030067e044d3c3da8529b0626c8fbb3a758` |
+| `adapter_model.safetensors` | `a5582a9702d732126ce4b7735a21214ded88dbf94ec0e7316763d146436a2410` |
+
+The ZIP contains the updated adapter for use with the original pinned Qwen base. Recovery state is separate. The final SFT recovery file was unavailable during export verification.
