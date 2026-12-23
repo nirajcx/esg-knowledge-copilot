@@ -85,3 +85,25 @@ Added [synthetic tests](backend/tests/test_facts.py) for fact extraction, ambigu
 ## Domain and policy review
 
 The [16-case register](problems_and_ans.md) tracks the issues behind the move from 24 to 39 complete replies per arm. One supplier compliance question remains partial. One privacy control differs from the rubric. [Latest evaluation](docs/evaluation.md#domain-and-policy-regression-run-23-december-2026) matched 48/50 statuses and verified 59 links per arm. The API made zero model calls and closed-book answers were unchanged. Do not report this result as model accuracy. Independent review remains pending. The new local comparison tool rejected a blank 50-pair form. Default tests passed 201 with 19 skips and the full local suite passed 220. No training or publication occurred.
+
+## Independent evaluation gates, publishing and rollback
+
+- Extended [ml/evaluation/review.py](ml/evaluation/review.py) with `generator_calls` tracking, `generator_coverage`, `--require-generator`, `baseline`/`candidate` arms and hard vs overridable blocker separation. Fixed `valid_labels` prompt guarding in [ml/evaluation/report.py](ml/evaluation/report.py).
+- Added migration [0006_model_releases.py](backend/alembic/versions/0006_model_releases.py), [releases.py](backend/app/services/releases.py), RLS-protected `candidate_evaluations` and `active_releases`, Studio API routes for blinded evaluation upload/grading, gated publishing, atomic rollback, `GET /api/releases` and source-lineage freshness checks. Fixed FastAPI route ordering so `/publish` is matched before `/{action}`.
+- Updated [studio.tsx](frontend/app/studio.tsx) with an active release banner, rollback form, source-lineage badges, blinded A/B grader and gated publish controls. Added honest `active_adapter` metadata on tenant chat replies without misattributing shared-model or extractive replies (`serving_mode="registry_only_extractive"`).
+- Default tests passed 204 with 20 skipped. Ruff lint and format passed on 120 files. `npm run check` and `npm run build` passed. Static checks on all four notebooks passed. PostgreSQL migration `0006` upgraded with zero drift (`alembic check`) and clean downgrade; after adjusting the real-inference assertion in [test_releases.py](backend/tests/test_releases.py), `test_releases.py` passed 3/3 (previous full Postgres run had 220 passed, 1 assertion mismatch, 3 skipped).
+- Remaining open work: authorized free GPU verification and resume on notebook 04, independent human grades on the 50-case blinded form, a fresh challenge set with real generator coverage, browser E2E for the new grading/rollback UI and dynamic tenant adapter weight loading.
+
+## OWASP API Top 10, cost model and source deletion auto-retirement
+
+- Added full **OWASP API Security Top 10 (2023)** mapping (`API1–API10`) in [SECURITY.md](SECURITY.md) alongside updated Web/LLM tables reflecting migrations `0006` and `0007`.
+- Added an assumption-labeled illustrative serving cost table (**USD 0.21–0.61 per 1,000 requests**) and biggest cost drivers in [SCALING.md](SCALING.md), keeping measured local benchmarks strictly separate.
+- Added migration [0007_source_deletion.py](backend/alembic/versions/0007_source_deletion.py), `DELETE /api/files/{file_id}` in [library.py](backend/app/api/library.py), RLS policy `admin_delete_source` (`WITH CHECK (status = 'deleted')`) and an admin-only Delete version button in [documents.tsx](frontend/app/documents.tsx). Deleting a source immediately hides passages, auto-retires dependent `candidate`/`published` runs, auto-cancels `queued`/`exported` runs, unlinks `active_releases` with immutable `auto_retire` history and rejects dependent Studio drafts.
+- Added [docs/colab_tenant_checklist.md](docs/colab_tenant_checklist.md) for a safe synthetic-only free Colab T4/L4 verification and checkpoint-resume trial on notebook 04.
+- Ruff lint and format passed on 122 files. Default pytest passed 204 with 21 skipped. Full PostgreSQL suite (`ESG_TEST_POSTGRES=1`) passed **222 tests with 3 skipped in 15.84s**. Frontend `check` and `build` passed. No training ran locally.
+
+## Integration checkpoint, 23 December 2026
+
+- Fixed proxy routing, evaluation size boundaries, rollback approval binding, stale delete state, saved registry label exposure and fallback attribution. Chrome now covers mobile grading, publication, rollback, cancellation and unrelated deletion. See [audit evidence](docs/engineering-log.md).
+- Ruff passed, 123 formatted. Default pytest passed 204 with 21 skipped in 1.26s. Full offline passed 225 in 53.84s with zero skips. Alembic 0007 head showed no drift. Frontend check and build passed. Four notebooks passed static checks. No training or new model grading ran.
+- Next steps are [synthetic hosted recovery](docs/colab_tenant_checklist.md), independent human review of the development pack, the [new private challenge](docs/generator_challenge.md), source and artifact sign-off, and a final private-data review. Tenant weight serving and physical purge are pending. Uploaded grading metadata is self-reported.

@@ -12,3 +12,7 @@ OpenAI Codex assisted with the ESG Copilot implementation, including backend ser
 ## Human review before submission
 
 No independent sign-off is claimed. Review the changes and generated examples, reproduce the documented setup and tests, inspect incorrect answers and access boundaries, verify source licenses and artifact digests, and check the final submission for secrets and private files.
+
+## Release workflow review
+
+Gemini assisted with the registry, grading, deletion and documentation changes. Codex audited the integration, tightened rollback and history handling, updated browser routing and extended synthetic tests. Human review remains open for the changes, evidence quality, source permissions and final claims. Synthetic fixture values are excluded from model results.

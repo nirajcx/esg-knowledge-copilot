@@ -14,16 +14,33 @@ IDs follow the [OWASP Top 10 for web applications, 2025](https://owasp.org/Top10
 
 | ID | Current control | Outstanding work |
 |---|---|---|
-| A01 | Live roles, explicit tenant filters, group policies and owner-only chat history | Exercise revocation during concurrent exports and long sessions |
+| A01 | Live roles, explicit tenant filters, group policies, owner-only chat history and RLS on `candidate_evaluations` / `active_releases` | Exercise revocation during concurrent exports and long sessions |
 | A02 | Loopback launch defaults and an API route allowlist | Harden deployment settings and remove demo provisioning before hosting |
 | A03 | Python and npm lockfiles, pinned model revision | Scan dependencies, record build provenance and review upgrades |
 | A04 | Argon2 password hashes and signed JWTs | Add TLS, secure cookies, managed keys and storage encryption |
-| A05 | Separate database roles and explicit review before queueing | Isolate parsers and limit worker access |
-| A06 | Parameterized database queries and plain-text rendering | Expand malicious file and input tests |
+| A05 | Parameterized database queries and plain-text rendering | Expand malicious file and input tests |
+| A06 | Separate database roles, explicit review before queueing and RLS-constrained soft-delete (`status='deleted'`) | Isolate parsers, limit worker access and add physical blob purge/crypto-shredding |
 | A07 | Expiring credentials, login throttling and HttpOnly cookies | Logout clears the cookie only. Add token revocation and stronger account controls |
-| A08 | Source digests and immutable run inputs | Authenticate artifact producers and verify deployment lineage |
+| A08 | Source digests, immutable run inputs, hard evaluation gates, lineage freshness checks and auto-retirement on source deletion | Authenticate artifact producers and verify deployment lineage for dynamic weight loading |
 | A09 | Request IDs and restricted audit writes | Centralize redacted logs, retention and alerting |
 | A10 | Bounded retries, validation errors and unavailable-service responses | Test partial outages, timeout handling and recovery |
+
+## API security controls
+
+IDs follow the [OWASP API Security Top 10, 2023](https://owasp.org/API-Security/editions/2023/en/0x11-t10/).
+
+| ID | Risk | Current control | Outstanding work |
+|---|---|---|---|
+| API1 | Broken object level authorization | Composite `(tenant_id, dataset_id, ...)` foreign keys, `visible_datasets`/`visible_files` filters, owner-only conversation/feedback queries and PostgreSQL RLS on every tenant table | Expand automated tests across concurrent exports and future bulk endpoints |
+| API2 | Broken authentication | Argon2id password verification, HS256 JWT with issuer/audience/expiry validation, active-account reload on each request, HttpOnly `SameSite=Strict` web cookie and dummy hash on unknown usernames | Add OIDC/SSO, refresh/revocation list and MFA for admin accounts |
+| API3 | Broken object property level authorization | Explicit response fields and strict outer upload schema (nested evaluation extras ignored), deferred `password_hash`, `content`, `snapshot`, `answer_key` and `records` columns, column-level SQL `GRANT UPDATE` lists and no client-controlled `role`/`tenant_id`/`status` | Review OpenAPI response models automatically in CI for accidental field exposure |
+| API4 | Unrestricted resource consumption | `Content-Length` enforcement (8 KiB default, 128 KiB grades, 256 KiB eval upload, 12 MiB source upload), per-IP/user/tenant in-memory throttles, pagination caps (25–100), 100-example Studio cap and serialized local inference lock | Replace in-memory throttles with shared Redis/gateway quotas, token budgets and backpressure |
+| API5 | Broken function level authorization | `Admin` dependency on upload, delete, Studio, evaluation, publish and rollback routes; RLS `studio_admin` and `admin_delete_source` policies block analysts even on raw SQL; `GET /api/releases` exposes read-only labels | Add fine-grained publisher vs reviewer separation-of-duties roles so the uploader cannot self-approve |
+| API6 | Unrestricted access to sensitive business flows | One open handoff per dataset, advisory locks on version allocation and Studio/delete transitions, hard blockers (`safety_or_support`, `citation`, `no_correct_cases`) never overridable, mandatory 20-char `override_reason` and rollback reason | Add CAPTCHA/SSO risk controls and anomaly alerts on repeated override attempts |
+| API7 | Server side request forgery | No backend endpoint accepts arbitrary URLs to fetch; Next.js proxy allowlists `/api/*` paths; inference runs strictly offline | Keep outbound egress disabled for parsers and workers in production network policies |
+| API8 | Security misconfiguration | `Cache-Control: no-store`, `X-Request-ID`, loopback defaults, generic 422/503 error handlers, separate DB roles (`esg_api`, `esg_worker`, `postgres`) and safe `X-ESG-Client` CSRF header check on proxy | Disable dev starter password, enforce TLS/HSTS, tighten CORS/CSP and automate container hardening |
+| API9 | Improper inventory management | Single FastAPI router registry with generated OpenAPI schema and versioned Alembic migrations (`0001`–`0007`) | Add API deprecation headers, versioned `/api/v1` contract and automated spec diff checks |
+| API10 | Unsafe consumption of APIs | No runtime calls to third-party LLM APIs; uploaded CSV/JSONL/JSON/safetensors validated strictly by size, schema, UTF-8, finite losses, header layout and SHA-256 before persistence | Add malware scanning, sandboxed parser subprocesses and SBOM/dependency CVE scanning in CI |
 
 ## Model and retrieval controls
 
@@ -32,9 +49,9 @@ IDs follow the [OWASP Top 10 for LLM applications, 2025](https://genai.owasp.org
 | ID | Current control | Outstanding work |
 |---|---|---|
 | LLM01 | Suspicious instruction filtering and evidence checks | Test indirect, multilingual and obfuscated instructions |
-| LLM02 | Masking, scoped sources and access rechecks | Test residual personal data and adapter memorization |
+| LLM02 | Masking, scoped sources, access rechecks and soft-delete auto-retiring dependent runs | Test residual personal data, physical blob purge and adapter memorization |
 | LLM03 | Pinned base model, offline inference and artifact checksums | Verify hosted environment provenance |
-| LLM04 | Quote matching, reviewer approval and reserved questions | Screen semantic duplicates and coordinated poisoning |
+| LLM04 | Quote matching, reviewer approval, reserved questions and blinded A/B evaluation with `generator_coverage` | Screen semantic duplicates and coordinated poisoning |
 | LLM05 | Plain text, source verification and deterministic arithmetic | Verify claims in paraphrases before enabling them |
 | LLM06 | Model has no publishing, upload or training authority | Preserve server-side authorization for future actions |
 | LLM07 | Hidden instruction request checks | Keep credentials out of prompts and expand disclosure tests |

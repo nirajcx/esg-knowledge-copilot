@@ -30,7 +30,7 @@ npm run dev
 
 Open [ESG Copilot](http://127.0.0.1:3000). Use the generated local credentials above. Start with the admin account to upload a document to Staff or Finance. Wait for Ready, search or inspect the extracted text, then open Copilot. CSV data starts after the header on the CSV sheet. Use the workbook tab name for XLSX. Select a citation to reopen the cleaned source. Shared search in chat appears only when enabled. Use a reader account to verify the narrower controls.
 
-The dashboard counts accessible document versions, ready versions and personal conversations. Refresh the dashboard to update counts. The Documents tab polls pending jobs automatically. The library keeps existing versions. Replacement, deletion and an original binary viewer are still pending.
+The dashboard counts accessible document versions, ready versions and personal conversations. Refresh the dashboard to update counts. The Documents tab polls pending jobs automatically. The library keeps existing versions. Admins can soft-delete a version. Original binary viewing and physical purge remain pending.
 
 ### Training Studio
 
@@ -86,3 +86,24 @@ See [AI assistance and review](AI_USAGE.md) for the disclosure and human review 
 See the [local load test and scaling plan](SCALING.md) for reproduction steps, measurements and limitations.
 
 See the [security review](SECURITY.md) for trust boundaries, current controls and remaining gaps.
+
+## Submission status
+
+**Finished.** Migration 0007 supports scoped soft deletion. Training Studio supports reviewed exports, result registration, blinded A/B grading, publication and rollback. Use the [Studio guide](docs/training_studio.md) for pack fields and blockers.
+
+**Mocked.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer. Its `serving_mode="registry_only_extractive"` means tenant weights are never loaded. A live `active_adapter` label describes the registry. Only accepted generated text receives a generator `model_version`.
+
+**Missing.** Dynamic tenant inference, [hosted synthetic recovery evidence](docs/colab_tenant_checklist.md), [independent generator evaluation](docs/generator_challenge.md), human sign-off and physical data purge remain open.
+
+### Release API examples
+
+Use the bearer token from the API walkthrough. Examples show selected fields only.
+
+| Request | Input | Example response |
+|---|---|---|
+| GET `/api/releases` | None | `[]` when no accessible release is active |
+| POST `/api/studio/{dataset_id}/runs/{run_id}/publish` | `{"reason":"Independent review completed"}` | `{"run":{"status":"published"},"release":{"release_meta":{"serving_mode":"registry_only_extractive"}}}` |
+| POST `/api/studio/{dataset_id}/rollback` | `{"reason":"Restore prior reviewed version"}` | `{"run":{"status":"published"}}` |
+| DELETE `/api/files/{file_id}` | None | `{"status":"deleted","retired_runs":[],"cancelled_runs":[],"unlinked_release":false,"rejected_drafts":0}` |
+
+Only authorized admins can mutate releases or delete sources. Deletion hides passages, rejects affected drafts, cancels open handoffs and retires dependent candidates and releases. Unrelated versions survive. If the active version is affected the registry clears without automatic failover. Publish a valid surviving candidate explicitly. Identical bytes in the same dataset return the deleted record with HTTP 200 even under a new filename. Bytes and audit records remain on disk.

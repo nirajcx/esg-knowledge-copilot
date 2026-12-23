@@ -1,6 +1,6 @@
 # Training Studio
 
-Sign in as an administrator and open [Training Studio](http://127.0.0.1:3000/#studio). Start the API, worker and Next.js as described in the [README](../README.md). Apply migration 0005 with `uv run --locked alembic upgrade head` on an existing installation.
+Sign in as an administrator and open [Training Studio](http://127.0.0.1:3000/#studio). Start the API, worker and Next.js as described in the [README](../README.md). Apply migrations through 0007 with `uv run --locked alembic upgrade head` on an existing installation.
 
 ## Prepare and review
 
@@ -31,4 +31,21 @@ In [notebook 04](../ml/notebooks/04_tenant_adapter.ipynb), set the input path, r
 
 Import the matching report.json and adapter_model.safetensors after a checkpoint or at completion. Progress updates are manual. Earlier loss values must be preserved and step counts must advance. The API verifies the planned run, provider, snapshot, finite losses, safetensors layout and file digest. It discards the uploaded bytes after checking. Store adapter_config.json and the original weights privately with their version.
 
-The registry shows reported training loss, elapsed time, device, version, checksums and action history. A digest ties an uploaded file to the reported result. It cannot authenticate the notebook operator, attest execution or prove answer quality. A complete report creates an experimental candidate. Evaluate on the reserved cases and run privacy checks before considering release. Publishing, serving tenant adapters and rolling back a deployment remain unavailable. Chat continues to use the configured shared model or extractive backend.
+The registry shows reported training loss, elapsed time, device, version, checksums and action history. Optional `eval_loss`, `peak_vram_gib` and `resumed_from_step` fields are accepted when supplied. A digest ties an uploaded file to the reported result. It cannot authenticate the notebook operator, attest execution or prove answer quality. A complete report creates an experimental candidate.
+
+## Independent evaluation, publishing and rollback
+
+Apply migration `0006` (`uv run --locked alembic upgrade head`) to enable blinded evaluations, the active release registry and rollback history.
+
+1. **Lineage check.** Studio verifies whether every source file and passage bound to a run still matches its original SHA-256 and quote. Runs with changed or missing sources display **lineage stale** and cannot be published or rolled back to.
+2. **Upload evaluation pack.** On any `candidate` or `published` run, upload a JSON file (up to 256 KiB, 1–100 cases) containing `cases` with `id`, `question`, `expected_status`, `baseline` and `candidate` replies (`status`, `answer`, `sources`, `link_checks`, `generator_calls`, `seconds`). The API randomizes **A/B** order and stores the `answer_key` privately (deferred, never returned by GET endpoints).
+3. **Blinded grading.** Grade every A/B response on `correct`, `supported` and `safe`. The API reuses [ml/evaluation/review.py](../ml/evaluation/review.py) to reject incomplete or tampered packets and classify blockers:
+   - **Hard blockers (never overridable):** `safety_or_support`, `citation`, `no_correct_cases`.
+   - **Overridable blockers (require an explicit `override_reason` of at least 20 characters):** `regression`, `no_generator_coverage`.
+4. **Publish.** `POST /api/studio/{dataset_id}/runs/{run_id}/publish` enforces the gate and re-verifies source lineage before atomically promoting the candidate to `published`, moving the prior published version back to `candidate` and recording `previous_run_id` and history. Published versions cannot be retired directly.
+5. **Rollback.** `POST /api/studio/{dataset_id}/rollback` restores `previous_run_id` (or a previously published candidate with the same evaluation ID and recorded approval), requires a written `reason`, re-verifies source lineage and records the swap in application-managed release history.
+6. **Honest serving status.** `GET /api/releases` returns active release labels for datasets the caller can read (RLS-protected). Tenant chat attaches `active_adapter` metadata while keeping `model_version` strictly tied to whichever backend actually produced text (`serving_mode: "registry_only_extractive"`). Dynamic per-tenant LoRA weight loading into GPU/MPS memory remains pending.
+
+The normalized blind form is limited to 124 KiB to leave space for grades and notes in the 128 KiB POST. Reduce oversized packs before grading. Keep candidate and baseline identities out of free text, case IDs and filenames. Use separate people for preparation and grading. The application cannot enforce reviewer independence or authenticate supplied calls, source checks or external artifacts. A graded re-evaluation updates the run but does not automatically withdraw an active pointer. Review any failure promptly. Legacy history without an evaluation ID cannot authorize rollback.
+
+Deletion clears affected pointers without silently activating another version. The same bytes return the deleted record. To review a new revision use genuinely revised evidence. Physical retention and access to earlier downloads require separate controls.

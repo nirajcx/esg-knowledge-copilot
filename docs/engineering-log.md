@@ -243,3 +243,67 @@ Append one dated entry for each material failure, experiment or design decision.
 **Next step started.** A [local blinded comparison](../ml/evaluation/review.py) produced 50 randomized pairs and rejected the ungraded form. The check has no publication path. Independent grading, a fresh question set that exercises model generation and comparison against deployed tenant versions remain outstanding. The full offline suite passed 220 tests. The default suite passed 201 with 19 optional skips.
 
 **Interview takeaway.** “I could make the known application flows more reliable by grounding the answers in explicit rules. That also meant the language model was never asked to generate an API answer in the final run. I need new cases to measure how well the model generalizes.”
+
+## 11. Independent evaluation gates, publishing and rollback on 23 December
+
+**Observed problem.** Three gaps blocked the customer adapter lifecycle from end to end. First, the blinded CLI review checked `correct`, `supported`, `safe`, citation validity and regressions, but it could mark a run as passed even when zero generator calls occurred (as in the 39/40 development run). Second, `TrainingRun` had no `'published'` state, no dataset-scoped active release pointer, no rollback target and no source-lineage freshness check when underlying files changed after training. Third, Studio could register a candidate report but could not run blinded A/B grading or enforce release gates before promoting a version.
+
+**Diagnosis.** Both the CLI tool and Studio needed one fail-closed assessment path that separates hard safety failures from non-safety workflow overrides. Because customer adapter weights are not trained locally or auto-loaded into the serving process, a published release also had to report its registry state honestly without misattributing shared-model or extractive replies to an unloaded tenant adapter.
+
+**Decision.**
+- Extended [review.py](../ml/evaluation/review.py) with `baseline`/`candidate` arm support, `generator_calls` tracking, `generator_coverage`, an opt-in `--require-generator` flag and separation between `hard_blockers` (`safety_or_support`, `citation`, `no_correct_cases`) and `overridable_blockers` (`regression`, `no_generator_coverage`).
+- Added migration [0006_model_releases.py](../backend/alembic/versions/0006_model_releases.py) and ORM models for `candidate_evaluations` (admin-only RLS, deferred `answer_key` and `records`), `active_releases` (read RLS scoped to accessible datasets; insert/update restricted to active admins) and `training_runs.evaluation` plus `'published'` status. Added a composite unique constraint `uq_training_runs_scope` so evaluations and releases cannot link across tenants or datasets.
+- Added [releases.py](../backend/app/services/releases.py) and Studio endpoints for evaluation upload (`/evaluations/files`), blinded packet retrieval, grade submission (`/grades`), gated publishing (`/publish`), atomic rollback (`/rollback`) and read-scoped release discovery (`GET /api/releases`). Hard blockers reject publication even with a long `override_reason`; overridable blockers require at least 20 characters recorded permanently in audit events and release history.
+- Surfaced `active_adapter` on tenant chat replies while keeping `model_version` strictly tied to whichever generator actually produced the text (`None` or `esg-sft-20261222-200057`). Added optional report fields (`eval_loss`, `peak_vram_gib`, `resumed_from_step`) backwards-compatibly without altering pinned [notebook 04](../ml/notebooks/04_tenant_adapter.ipynb).
+- Updated [studio.tsx](../frontend/app/studio.tsx) with an active release banner, rollback form, source-lineage badges, evaluation pack upload, inline blinded A/B grader and gated publish controls.
+
+**Bugs caught during testing.**
+- A new unit test caught `valid_labels` raising `IndexError` when a call record lacked prompt content, and `packet()` defaulting to `"base"` when called with `"baseline"`/`"candidate"` arms. Both were fixed cleanly in [report.py](../ml/evaluation/report.py) and [review.py](../ml/evaluation/review.py).
+- The PostgreSQL integration test caught FastAPI route shadowing where `/runs/{run_id}/{action}` intercepted `/runs/{run_id}/publish` with HTTP 422. Registering `/publish` before `/{action}` resolved it.
+- During the real local inference check in `test_releases.py`, `/api/chat` returned `active_adapter` for the published registry pointer alongside `model_version="esg-sft-20261222-200057"`, confirming no misattribution to the tenant adapter.
+
+**Verification.**
+- `uv run --locked ruff check .` and `uv run --locked ruff format --check .` passed on 120 files.
+- Default `uv run --locked pytest -q` passed 204 tests with 20 skipped.
+- `ESG_TEST_POSTGRES=1 uv run --offline --locked pytest -q --tb=short` passed schema upgrade to `0006`, `alembic check` (zero drift), full RLS/evaluation/publish/rollback/lineage tests in [test_releases.py](../backend/tests/test_releases.py) and clean downgrade to `base` (220 passed before the one test-assertion adjustment; `test_releases.py` then passed 3/3 in 9.47s).
+- `npm --prefix frontend run check` and `npm --prefix frontend run build` passed. Static structure, empty outputs and AST syntax checks passed on all four notebooks. No model training ran locally.
+
+**Remaining limits.**
+- Hosted customer GPU training and interrupted checkpoint resume on [notebook 04](../ml/notebooks/04_tenant_adapter.ipynb) still require an authorized free interactive GPU session.
+- Published tenant releases currently operate as an audited registry pointer (`serving_mode="registry_only_extractive"`) rather than dynamically loading per-tenant LoRA weights into GPU/MPS memory.
+- Fresh independently authored evaluation cases with real generator coverage and filled human grades on the 50-case blinded form remain pending. Browser workflow automation for the new grading and rollback UI has not yet been re-run on the isolated web port (preview services remain live on ports 3000 and 8000).
+
+**Interview takeaway.** “Adding a Publish button is easy; the real engineering is refusing to publish when safety fails, when citations break, when source lineage goes stale, or when a blinded evaluation quietly bypassed the model.”
+
+## 12. OWASP API Top 10, serving cost model and source deletion auto-retirement on 23 December
+
+**Observed problem.** Auditing the assignment brief (`PS_Assignment_Enterprise_Domain_Foundation_Model_Knowledge_Copilot.docx`) against our repository exposed three remaining P0 gaps: (1) [SECURITY.md](../SECURITY.md) mapped Web and LLM OWASP Top 10 but omitted the explicitly required **OWASP API Security Top 10 (API1–API10)**; (2) [SCALING.md](../SCALING.md) gave the cost formula without an assumption-labeled rough USD / 1,000 requests estimate and biggest cost driver; and (3) deleting a source document did not yet exist as an API action that automatically retires dependent published/candidate runs and cancels open handoffs.
+
+**Decision.**
+- Added migration [0007_source_deletion.py](../backend/alembic/versions/0007_source_deletion.py) permitting `status='deleted'` on `source_files` with a column-scoped `GRANT UPDATE (status, error)` and strict RLS policy `admin_delete_source` (`WITH CHECK (status = 'deleted' ...)`), so `esg_api` can never restore a deleted source back to `ready` or alter its bytes/digest.
+- Added `DELETE /api/files/{file_id}` in [library.py](../backend/app/api/library.py) (plus an admin-only Delete version button in [documents.tsx](../frontend/app/documents.tsx)). Under the dataset advisory lock, soft-deletion immediately hides passages via existing `visible_passages` RLS, auto-retires dependent `candidate`/`published` runs, auto-cancels dependent `queued`/`exported` runs, unlinks `ActiveRelease` with an immutable `auto_retire` history record, rejects dependent Studio drafts and audits `source.delete`.
+- Completed the **OWASP API Security Top 10 (2023)** mapping in [SECURITY.md](../SECURITY.md), referencing real controls and honest production gaps across API1–API10.
+- Added an assumption-labeled illustrative serving cost table (**USD 0.21–0.61 per 1,000 requests**) and biggest cost drivers in [SCALING.md](../SCALING.md), keeping measured local benchmarks strictly separate from planning estimates.
+- Added [colab_tenant_checklist.md](colab_tenant_checklist.md) for running an authorized **synthetic-only** free Colab T4/L4 verification of [notebook 04](../ml/notebooks/04_tenant_adapter.ipynb), including step-10 checkpointing and restart recovery.
+
+**Verification.** Added `test_source_deletion_auto_retires_dependent_models` to [test_releases.py](../backend/tests/test_releases.py) covering RBAC/tenant checks, auto-retire, auto-cancel, `active_releases` unlink, draft rejection, immediate disappearance from `/view` and `/search`, duplicate delete 409 and RLS blocking restoration to `ready`.
+- `uv run --locked ruff check .` and `uv run --locked ruff format --check .` passed on 122 files.
+- Default `uv run --locked pytest -q` passed 204 tests with 21 skipped.
+- `ESG_TEST_POSTGRES=1 uv run --offline --locked pytest -q --tb=short` passed **222 tests with 3 skipped in 15.84s** (including migration `0007`, zero schema drift and clean downgrade to `base`).
+- `npm --prefix frontend run check` and `npm --prefix frontend run build` passed. No model training ran locally.
+
+**Remaining limits.** Soft-deletion retains file bytes and audit rows locally; physical object-storage purge / crypto-shredding, dynamic LoRA weight eviction on deletion, independent human grades on a generator-covering challenge set and an authorized synthetic Colab run of notebook 04 remain open.
+
+**Interview takeaway.** “Security and compliance are only real when deleting a source immediately removes it from retrieval, blocks restoration at the database layer, and automatically retires every model version trained on it.”
+
+## 13. Integration audit and browser verification, 23 December 2026
+
+**Failure and fix.** The browser proxy rejected the new releases, grading, publish, rollback and deletion paths before FastAPI. Added exact routes and matching size limits while retaining origin checks. Oversized normalized blind forms now fail during import. Invalid evaluation input no longer echoes raw validation data. Baselines cannot reference the candidate itself.
+
+Rollback accepted any completed candidate. It now checks the previous publish record for the same evaluation, enforces hard failures and reuses only the recorded override. Deletion refreshes the source under a row lock after the Studio lock to prevent a stale second delete. Identical uploads preserve the tombstone. A surviving unrelated release stays active. History JSON is application-managed, not immutable storage.
+
+Live registry labels could outlast group access in history. New turns omit them and history strips legacy values. Extractive fallback no longer attributes rejected generator drafts to the displayed answer. The proxy test now registers two synthetic envelopes, grades at mobile width, publishes both, rolls back, cancels a third handoff and deletes an unrelated source version.
+
+**Verification.** Ruff passed and 123 files matched formatting. Default pytest passed 204 with 21 skipped in 1.26s. Full offline PostgreSQL, Chrome, BGE and MPS suite passed 225 with no skips in 53.84s. TypeScript and production build passed. Alembic reported 0007 head with no drift. Four notebooks passed static syntax and clean-output checks with training disabled in 04. No training ran. The step-10 checklist now waits for report creation and pauses before checkpoint overwrite.
+
+**Limits.** Synthetic browser fixtures do not measure model quality. Imported call counts and evidence checks need independent verification. The private [challenge protocol](generator_challenge.md), human grading, hosted resume run, dynamic tenant inference and physical purge remain open.
