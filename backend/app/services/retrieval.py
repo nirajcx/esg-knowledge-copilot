@@ -1,6 +1,7 @@
 """Resolve source identities before ranking. Never cache user questions or tenant text."""
 
 import json
+import re
 from functools import lru_cache
 from urllib.parse import urlencode
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -11,10 +12,14 @@ from sqlalchemy import select
 
 from backend.app.db.access import visible_files
 from backend.app.db.models import Passage, SourceFile
+from backend.app.services.evidence import TAG
+from ml.data_preparation.passages import unsafe
 from ml.data_preparation.sft import CPT, CPT_SHA
 from ml.inference.assets import ROOT, verify
 from ml.inference.embeddings import encode
 from ml.inference.retrieval import Index, Source, terms
+
+from .policy import policy_terms
 
 
 class Citation(BaseModel):
@@ -119,30 +124,6 @@ def fuse(*rankings):
     return sorted(scores, key=scores.get, reverse=True)
 
 
-def policy_terms(question):
-    """A title may match 'selection policy' without describing the requested activity."""
-    tokens = terms(question)
-    if not {"policy", "selection", "choose", "choosing", "rules", "guidance"}.intersection(tokens):
-        return question, set()
-    generic = {
-        "our",
-        "company",
-        "policy",
-        "policies",
-        "selection",
-        "choose",
-        "choosing",
-        "rules",
-        "guidance",
-        "select",
-    }
-    topics = [word for word in tokens if word not in generic]
-    anchors = set(topics).intersection(
-        {"grid", "electricity", "diesel", "petrol", "lpg", "water", "waste"}
-    )
-    return " ".join(topics) or question, anchors
-
-
 def retrieve(db, user, question, *, embeddings=False, shared=False, tenant=True, prose=False):
     items = {}
     if tenant:
@@ -151,7 +132,18 @@ def retrieve(db, user, question, *, embeddings=False, shared=False, tenant=True,
         items.update(shared_library())
     query, anchors = policy_terms(question)
     if prose:
-        items = {key: c for key, c in items.items() if c.row is None}
+        # Apply eligibility before the two-passage prompt limit, including dense hits.
+        numbers = set(re.findall(r"\b\d+\b", question))
+        items = {
+            key: c
+            for key, c in items.items()
+            if c.row is None
+            and c.quote.strip()
+            and not unsafe(c.quote)
+            and "<|" not in c.quote
+            and not TAG.search(c.quote)
+            and numbers <= set(re.findall(r"\b\d+\b", c.quote))
+        }
     if anchors:
         items = {key: c for key, c in items.items() if anchors.intersection(terms(c.quote))}
     sources = [Source(c.filename, str(c.passage_id), c.quote) for c in items.values()]

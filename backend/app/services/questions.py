@@ -4,6 +4,7 @@ import calendar
 import re
 
 from .calculations import Calculation, CannotAnswer, TableRow
+from .policy import POLICY
 
 ACTIVITY = {
     "GRID_ELEC": r"\b(?:electricity|grid|scope\s*2|[mk]?wh)\b",
@@ -36,20 +37,46 @@ COUNTRIES = {
 }
 
 
+def activity_request(q):
+    return (
+        (MONTH_PATTERN.search(q) or re.search(r"\b(?:19|20)\d\d-\d\d\b", q))
+        and re.search(r"\b(?:use[ds]?|consum(?:e[ds]?|ption)|usage)\b", q)
+        and any(re.search(pattern, q) for pattern in ACTIVITY.values())
+        and not re.search(
+            r"\b(?:emissions?|factors?|(?:kg|t)?co2e|scope|change|compare|cost|price|why|average)\b",
+            q,
+        )
+    )
+
+
 def numeric_intent(question):
     q = question.lower()
-    if re.search(
-        r"\b(policy|policies|rules?|guidance|how (?:to|do|should)|which sources?|choose|select|selection|define)\b",
-        q,
-    ) and not AMOUNT.search(q):
+    if re.match(r"^(?:please )?(?:calculate|compute)\b", q):
+        return True
+    # A request to pick an unspecified factor needs dimensions before a lookup.
+    if (
+        re.search(r"\bfactors?\b", q)
+        and re.search(r"\b(?:use|apply|choose|select)\b", q)
+        and re.search(r"\b(?:what|which)\b", q)
+        and not re.search(
+            r"\b(?:how|why|evidence|documentation|sources?|steps?|selection|process)\b", q
+        )
+        and not any(re.search(pattern, q) for pattern in ACTIVITY.values())
+        and not re.search(r"\b(?:policy|rules?|guidance|criteria)\b", q)
+    ):
+        return True
+    if POLICY.search(q):
         return False
     return bool(
         AMOUNT.search(q)
+        or activity_request(q)
         or re.search(
-            r"\b(?:calculate|compute|tco2e|kgco2e|factors?|percentage change|total emissions|how much|how many)\b",
-            q,
+            r"\b(?:calculate|compute|(?:t|kg)co2e|factors?|percentage change|total emissions)\b", q
         )
-        or ("emission" in q and re.search(r"\b(?:19|20)\d\d\b", q))
+        or (
+            re.search(r"\b(?:emissions?|co2e)\b", q)
+            and re.search(r"\b(?:(?:19|20)\d\d|how much|how many)\b", q)
+        )
     )
 
 
@@ -57,7 +84,12 @@ def parse_calculation(question: str, rows: list[TableRow]) -> Calculation:
     q = question.lower()
     activities = [k for k, pattern in ACTIVITY.items() if re.search(pattern, q)]
     amounts = AMOUNT.findall(q)
-    if not amounts and not re.search(r"\b(?:emissions?|factors?|(?:kg|t)?co2e|scope\s*[12])\b", q):
+    lookup = activity_request(q)
+    if (
+        not amounts
+        and not lookup
+        and not re.search(r"\b(?:emissions?|factors?|(?:kg|t)?co2e|scope\s*[12])\b", q)
+    ):
         raise CannotAnswer("Specify whether you want an emission factor or emissions in tCO2e.")
     if re.search(r"\b(?:scope\s*1|scope\s*3)\b", q) and "GRID_ELEC" in activities:
         raise CannotAnswer(
@@ -89,7 +121,9 @@ def parse_calculation(question: str, rows: list[TableRow]) -> Calculation:
         regions.add("IN")
     if len(methods) > 1 or len(regions) > 1:
         raise CannotAnswer("Specify one region and one accounting method.")
-    if re.search(r"\b(?:percent(?:age)? change|change in percent)\b|% change", q):
+    if lookup:
+        operation = "activity"
+    elif re.search(r"\b(?:percent(?:age)? change|change in percent)\b|% change", q):
         operation = "percentage_change"
     elif "total" in q and not quantity:
         operation = "total"
@@ -114,7 +148,21 @@ def parse_calculation(question: str, rows: list[TableRow]) -> Calculation:
         raise CannotAnswer("Use a shorter facility code and up to 24 months.")
     if len(labels) > 1:
         raise CannotAnswer("Specify one facility.")
-    if not regions and code == "GRID_ELEC" and not labels:
+    if lookup:
+        if not labels:
+            raise CannotAnswer("Specify one accessible facility for the monthly activity.")
+        # Do not silently ignore a second request, period, unknown label or conversion.
+        rest = re.sub(rf"(?<!\w){re.escape(next(iter(labels.values())).casefold())}(?!\w)", "", q)
+        rest = MONTH_PATTERN.sub("", re.sub(r"\b(?:19|20)\d\d-\d\d\b", "", rest))
+        rest = re.sub(
+            r"\b(?:what|was|is|the|how|much|many|did|show|me|monthly|facility|at|in|for|by|of|"
+            r"electricity|grid|diesel|lpg|petrol|gasoline|use[ds]?|consum(?:e[ds]?|ption)|usage)\b",
+            "",
+            rest,
+        )
+        if rest.strip(" ?.!,"):
+            raise CannotAnswer("Request one monthly activity in its recorded unit.")
+    if operation != "activity" and not regions and code == "GRID_ELEC" and not labels:
         raise CannotAnswer("Specify the grid region and reporting year.")
     return Calculation(
         operation=operation,

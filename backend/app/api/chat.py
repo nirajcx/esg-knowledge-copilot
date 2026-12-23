@@ -131,21 +131,12 @@ def grounded(body, request, db, user):
         )
     except (OSError, ValueError):
         raise HTTPException(503, "Source library unavailable") from None
-    # Never feed untrusted table values to the prose path as a substitute for tools.
-    numbers = set(re.findall(r"\b\d+\b", q))
-    matches = [
-        m
-        for m in matches
-        if m.row is None
-        and not unsafe(m.quote)
-        and "<|" not in m.quote
-        and numbers <= set(re.findall(r"\b\d+\b", m.quote))
-        and not TAG.search(m.quote)
-    ]
     if not matches:
         return stop()
     model_version = None
-    if settings.enable_inference:
+    # A year mentioned in prose is not verified reporting-year metadata.
+    # Keep matching excerpts available without sending undated sources to the model.
+    if settings.enable_inference and not re.search(r"\b(?:19|20)\d{2}\b", q):
         request.app.state.limits.check("preview", user.id, 10)
         try:
             result = respond(
@@ -164,10 +155,10 @@ def grounded(body, request, db, user):
                 return stop(result.status, result.answer)
             if result.status == "candidate":
                 model_version = "esg-sft-20261222-200057"
-                matches = [matches[int(label[1:]) - 1] for label in result.citations]
+                selected = [matches[int(label[1:]) - 1] for label in result.citations]
                 # Only accept a complete verbatim passage. Substring checks can lose negation.
                 claim = TAG.sub("", result.answer).strip()
-                if len(matches) == 1 and claim == matches[0].quote.strip():
+                if len(selected) == 1 and claim == selected[0].quote.strip():
                     return checked(
                         db,
                         user,
@@ -176,7 +167,7 @@ def grounded(body, request, db, user):
                             mode="model",
                             status="answered",
                             answer=f"{claim} [S1]",
-                            sources=matches,
+                            sources=selected,
                             model_version=model_version,
                         ),
                     )

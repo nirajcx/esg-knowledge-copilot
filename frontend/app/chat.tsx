@@ -1,0 +1,338 @@
+import { useEffect, useState, useRef } from "react";
+import {
+  Plus,
+  ArrowUp,
+  ThumbsUp,
+  ThumbsDown,
+  Trash2,
+  Sparkles,
+  MessageSquareText,
+} from "lucide-react";
+import { api, problem, type Thread, type Turn, type Answer } from "./client";
+import { Sources } from "./documents";
+
+const path = "/api/conversations";
+export function Chat({ shared, id }: { shared: boolean; id?: string }) {
+  const [list, set] = useState<Thread[]>([]),
+    [error, warn] = useState(""),
+    [more, next] = useState(false);
+  async function load(offset = 0) {
+    const rows = await api<Thread[]>(path + "?offset=" + offset);
+    set((prev) => (offset ? [...prev, ...rows] : rows));
+    next(rows.length === 25);
+  }
+  const refresh = () => load().catch((e) => warn(problem(e)));
+  useEffect(() => {
+    refresh();
+  }, [id]);
+  return (
+    <>
+      <header>
+        <h1>Copilot</h1>
+        <a className="primary" href="#chat">
+          <Plus size={17} />
+          New chat
+        </a>
+      </header>
+      {error && <p role="alert">{error}</p>}
+      <div className="chatbox panel">
+        <aside>
+          <h3>History</h3>
+          {!list.length && <p>No saved chats yet.</p>}
+          {list.map((t) => (
+            <div className="flex items-center gap-2" key={t.id}>
+              <a
+                className="truncate flex-1"
+                aria-current={t.id === id ? "page" : undefined}
+                href={"#chat/" + t.id}
+              >
+                {t.title}
+              </a>
+              <button
+                aria-label={"Delete " + t.title}
+                onClick={async () => {
+                  if (!confirm("Delete this conversation and its feedback?"))
+                    return;
+                  try {
+                    await api(path + "/" + t.id, undefined, "DELETE");
+                    if (id === t.id) location.hash = "chat";
+                    refresh();
+                  } catch (err) {
+                    warn(problem(err));
+                  }
+                }}
+              >
+                <Trash2 size={15} />
+              </button>
+            </div>
+          ))}
+          {more && (
+            <button
+              onClick={() => load(list.length).catch((e) => warn(problem(e)))}
+            >
+              More conversations
+            </button>
+          )}
+        </aside>
+        <Conversation
+          key={id || "new"}
+          shared={shared}
+          id={id}
+          refresh={refresh}
+        />
+      </div>
+    </>
+  );
+}
+
+function Conversation({
+  id,
+  shared,
+  refresh,
+}: {
+  id?: string;
+  shared: boolean;
+  refresh: () => void;
+}) {
+  const [turns, set] = useState<Turn[]>([]),
+    [busy, wait] = useState(!!id),
+    [error, warn] = useState(""),
+    [draft, edit] = useState(""),
+    [scope, choose] = useState("tenant"),
+    [more, next] = useState(false);
+  const [name, rename] = useState("");
+  const bottom = useRef<HTMLDivElement>(null),
+    current = useRef(id);
+  const live = useRef(true);
+  async function history(before?: number) {
+    const rows = await api<Turn[]>(
+      path +
+        "/" +
+        current.current +
+        "/messages" +
+        (before ? "?before=" + before : ""),
+    );
+    set((old) => (before ? [...rows, ...old] : rows));
+    if (!before && rows.length) choose(rows.at(-1)!.scope);
+    next(!!rows.length && rows[0].position > 1);
+  }
+  useEffect(() => {
+    live.current = true;
+    if (id)
+      history()
+        .catch((e) => warn(problem(e)))
+        .finally(() => wait(false));
+    return () => {
+      live.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ block: "nearest" });
+  }, [turns.at(-1)?.message_id, busy]);
+  async function send() {
+    const question = draft.trim();
+    if (!question || busy) return;
+    wait(true);
+    warn("");
+    try {
+      if (!current.current) {
+        // Do not persist the raw question as a title before the API has checked it.
+        const title =
+          name.trim() ||
+          "Chat · " +
+            new Date().toLocaleString("en-GB", {
+              day: "numeric",
+              month: "short",
+              hour: "2-digit",
+              minute: "2-digit",
+              second: "2-digit",
+            });
+        const thread = await api<Thread>(path, { title });
+        current.current = thread.id;
+      }
+      const reply = await api<
+        Answer & { message_id: string; position: number }
+      >(path + "/" + current.current + "/messages", { question, scope });
+      if (!live.current) return;
+      set((prev) => [
+        ...prev,
+        {
+          question: reply.status === "refused" ? "[Withheld]" : question,
+          response: reply,
+          message_id: reply.message_id,
+          position: reply.position,
+          scope,
+          feedback: null,
+        },
+      ]);
+      edit("");
+      if (!id) location.hash = "chat/" + current.current;
+      else refresh();
+    } catch (err) {
+      warn(problem(err));
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <section className="thread">
+      <div className="log">
+        {more && (
+          <button
+            className="secondary"
+            onClick={() =>
+              history(turns[0].position).catch((e) => warn(problem(e)))
+            }
+          >
+            Earlier messages
+          </button>
+        )}
+        {!turns.length && !busy && (
+          <div className="empty">
+            <Sparkles size={34} />
+            <h2>What would you like to know?</h2>
+            <p>
+              Ask about a policy, a reported figure or an emissions calculation.
+            </p>
+            {!id && (
+              <input
+                className="field"
+                value={name}
+                maxLength={100}
+                onChange={(e) => rename(e.target.value)}
+                placeholder="Conversation title (optional)"
+                aria-label="Conversation title"
+              />
+            )}
+            {[
+              "What evidence is required for electricity use?",
+              "What does our waste policy cover?",
+            ].map((q) => (
+              <button key={q} className="secondary" onClick={() => edit(q)}>
+                <MessageSquareText size={16} />
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+        {turns.map((t) => (
+          <article key={t.message_id}>
+            <div className="bubble">{t.question}</div>
+            <small className="capitalize mb-2">
+              {t.response.status.replaceAll("_", " ")} · {t.response.mode}
+            </small>
+            <div className="whitespace-pre-wrap">{t.response.answer}</div>
+            {t.response.helper_calls.map((helper, i) => (
+              <details key={i}>
+                <summary>Calculation details</summary>
+                <p>{helper.formula}</p>
+                {helper.steps.map((step, j) => (
+                  <p key={j}>
+                    {[
+                      step.month,
+                      step.normalized_activity,
+                      step.input_unit,
+                      step.factor,
+                      step.factor_unit,
+                      step.tonnes_co2e && step.tonnes_co2e + " tCO₂e",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </p>
+                ))}
+                {helper.value} {helper.unit}
+              </details>
+            ))}
+            <Sources items={t.response.sources} />
+            <div className="flex gap-3 my-3">
+              {(["up", "down"] as const).map((rating) => (
+                <button
+                  aria-label={rating === "up" ? "Helpful" : "Not helpful"}
+                  aria-pressed={t.feedback?.rating === rating}
+                  key={rating}
+                  onClick={async () => {
+                    try {
+                      await api("/api/messages/" + t.message_id + "/feedback", {
+                        rating,
+                      });
+                      set((old) =>
+                        old.map((row) =>
+                          row === t ? { ...row, feedback: { rating } } : row,
+                        ),
+                      );
+                    } catch (err) {
+                      warn(problem(err));
+                    }
+                  }}
+                >
+                  {rating === "up" ? (
+                    <ThumbsUp size={16} />
+                  ) : (
+                    <ThumbsDown size={16} />
+                  )}
+                </button>
+              ))}
+            </div>
+          </article>
+        ))}
+        {busy && (
+          <p role="status">
+            {draft ? "Checking sources…" : "Loading messages…"}
+          </p>
+        )}
+        <div ref={bottom} />
+      </div>
+      {error && <p role="alert">{error}</p>}
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          send();
+        }}
+      >
+        <textarea
+          aria-label="Ask Copilot"
+          placeholder="Ask a question…"
+          rows={2}
+          value={draft}
+          maxLength={800}
+          disabled={busy}
+          onChange={(e) => edit(e.target.value)}
+          onKeyDown={(e) => {
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing
+            ) {
+              e.preventDefault();
+              send();
+            }
+          }}
+        />
+        <div className="flex items-center justify-between">
+          <select
+            disabled={busy}
+            aria-label="Source scope"
+            value={scope}
+            onChange={(e) => choose(e.target.value)}
+          >
+            <option value="tenant">My organization</option>
+            {shared && (
+              <>
+                <option value="shared">Shared library</option>
+                <option value="both">Both libraries</option>
+              </>
+            )}
+          </select>
+          <button
+            className="primary"
+            aria-label="Send question"
+            disabled={busy || !draft.trim()}
+          >
+            <ArrowUp size={18} />
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}

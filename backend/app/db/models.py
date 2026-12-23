@@ -170,3 +170,41 @@ class Turn(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     rating: Mapped[str | None]
     reason: Mapped[str | None]
+
+
+class Studio(Base):
+    """One bounded review workspace per data access boundary."""
+
+    __tablename__ = "studios"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "dataset_id"], ["datasets.tenant_id", "datasets.id"]),
+        ForeignKeyConstraint(["tenant_id", "owner_id"], ["accounts.tenant_id", "accounts.id"]),
+    )
+    dataset_id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    owner_id: Mapped[UUID]
+    reserved: Mapped[list[str]] = mapped_column(JSONB)
+    examples: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+    revision: Mapped[int] = mapped_column(default=1)
+
+
+class TrainingRun(Base):
+    __tablename__ = "training_runs"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "dataset_id"], ["datasets.tenant_id", "datasets.id"]),
+        ForeignKeyConstraint(["tenant_id", "owner_id"], ["accounts.tenant_id", "accounts.id"]),
+        UniqueConstraint("dataset_id", "version"),
+        CheckConstraint("status IN ('queued','exported','cancelled','candidate','retired')"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    dataset_id: Mapped[UUID]
+    owner_id: Mapped[UUID]
+    version: Mapped[int]
+    snapshot: Mapped[dict] = mapped_column(JSONB, deferred=True)
+    digest: Mapped[str]
+    settings: Mapped[dict] = mapped_column(JSONB)
+    status: Mapped[str]
+    report: Mapped[dict | None] = mapped_column(JSONB)
+    events: Mapped[list[dict]] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

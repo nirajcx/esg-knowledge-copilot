@@ -78,6 +78,12 @@ def test_owner_feedback_stream_delete(platform):
             ).status_code
             == 200
         )
+    stats = client.get("/api/overview", headers=auth).json()
+    assert stats["replies"] == stats["rated"] == 1
+    assert stats["not_found"] == 0
+    assert stats["helpful"] == stats["cited"] == 0
+    assert stats["average_ms"] >= 0
+    assert client.get("/api/overview", headers=signin(platform)).json()["replies"] == 0
     entry = client.get(messages, headers=auth).json()[0]
     assert entry["question"] == "[Withheld]" and entry["feedback"] == {
         "rating": "down",
@@ -88,6 +94,7 @@ def test_owner_feedback_stream_delete(platform):
     with Session(owner) as db:
         assert db.get(Turn, UUID(reply["message_id"])) is None
     assert client.get(messages, headers=auth).status_code == 404
+    assert client.get("/api/overview", headers=auth).json()["average_ms"] is None
 
 
 @db_only

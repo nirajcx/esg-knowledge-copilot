@@ -105,6 +105,14 @@ def test_finance_isolation_from_upload_to_prompt(platform, monkeypatch):
     analyst = signin(platform, "northwind.analyst")
     finance = signin(platform, "northwind.finance")
     other = signin(platform, "contoso.admin")
+
+    def totals(auth):
+        return client.get("/api/overview", headers=auth).json()
+
+    before = {
+        name: totals(auth)
+        for name, auth in [("analyst", analyst), ("other", other), ("admin", admin)]
+    }
     target = dataset(client, admin, "finance")
     path = f"/api/datasets/{target}/files"
     files = {
@@ -122,6 +130,10 @@ def test_finance_isolation_from_upload_to_prompt(platform, monkeypatch):
     assert not ingest.run_one(worker)
     status = f"/api/jobs/{job['id']}"
     assert client.get(status, headers=admin).json()["status"] == "ready"
+    assert totals(admin)["documents"] == before["admin"]["documents"] + 1
+    assert totals(admin)["ready"] == before["admin"]["ready"] + 1
+    assert totals(analyst) == before["analyst"]
+    assert totals(other) == before["other"]
     q = {"question": "Copper allocation"}
     hits = client.post("/api/search", json=q, headers=finance).json()
     assert len(hits) == 1 and "[EMAIL]" in hits[0]["quote"]

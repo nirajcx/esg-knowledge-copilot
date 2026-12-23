@@ -31,7 +31,7 @@ UNITS = {
 
 class Calculation(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-    operation: Literal["factor", "emissions", "total", "percentage_change"]
+    operation: Literal["activity", "factor", "emissions", "total", "percentage_change"]
     factor_code: Literal["GRID_ELEC", "DIESEL", "PETROL", "LPG"]
     year: int | None = Field(default=None, strict=True, ge=1900, le=2099)
     region: str | None = Field(default=None, pattern=r"^[A-Za-z]{2,8}$")
@@ -152,8 +152,8 @@ class Result(BaseModel):
     operation: str
     factor_code: str
     method: str | None
-    region: str
-    region_source: str
+    region: str | None
+    region_source: str | None
     steps: list[Step]
     value: str
     unit: str
@@ -169,9 +169,25 @@ def calculate(spec: Calculation, rows: list[TableRow], *, default_region=None) -
         return _calculate(spec, rows, default_region)
 
 
+def activity_row(rows, code, month, column):
+    return unique(
+        [
+            r
+            for r in rows
+            if r.fields.get("facility_code", "").casefold() == code.casefold()
+            and r.fields.get("month") == month
+            and column in r.fields
+        ],
+        "facility activity",
+    )
+
+
 def _calculate(spec, rows, default_region):
     base = "kWh" if spec.factor_code == "GRID_ELEC" else "litre"
-    if base == "kWh" and not spec.method:
+    lookup = spec.operation == "activity"
+    if lookup and (not spec.facility or len(spec.months) != 1 or spec.region or spec.method):
+        raise CannotAnswer("Specify one facility and month without a factor region or method.")
+    if not lookup and base == "kWh" and not spec.method:
         raise CannotAnswer("Specify location-based or market-based electricity.")
     if base == "litre" and spec.method:
         raise CannotAnswer("A grid accounting method cannot be applied to fuel.")
@@ -218,6 +234,29 @@ def _calculate(spec, rows, default_region):
     elif spec.operation == "emissions" and (spec.quantity is None or not spec.unit):
         raise CannotAnswer("Provide an activity amount and unit, or a facility and month.")
 
+    if lookup:
+        month = periods[0]
+        if spec.year and spec.year != int(month[:4]):
+            raise CannotAnswer("Specify a year consistent with the activity period.")
+        column = COLUMNS[spec.factor_code]
+        record = activity_row(rows, code, month, column)
+        value = str(number(record.fields[column]))
+        cite(record)
+        tags = " ".join(f"[S{i + 1}]" for i in range(len(sources)))
+        return Result(
+            operation="activity",
+            factor_code=spec.factor_code,
+            method=None,
+            region=None,
+            region_source=None,
+            steps=[],
+            value=value,
+            unit=base,
+            formula=f"Monthly record ({column})",
+            sources=sources,
+            answer=f"{spec.factor_code} consumption ({month}) = {value} {base}. {tags}",
+        )
+
     stored = facility_record.fields.get("region") if facility_record else None
     # GLOBAL is an explicit fuel factor selection, independent of the facility location.
     if base == "litre" and spec.region and spec.region.upper() == "GLOBAL":
@@ -242,16 +281,7 @@ def _calculate(spec, rows, default_region):
         raw, unit = spec.quantity, spec.unit
         if month:
             column = COLUMNS[spec.factor_code]
-            activity = unique(
-                [
-                    r
-                    for r in rows
-                    if r.fields.get("facility_code", "").casefold() == code.casefold()
-                    and r.fields.get("month") == month
-                    and column in r.fields
-                ],
-                "facility activity",
-            )
+            activity = activity_row(rows, code, month, column)
             raw, unit = activity.fields[column], base
             activity_source = cite(activity)
         elif raw is not None:

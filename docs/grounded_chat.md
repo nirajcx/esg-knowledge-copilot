@@ -54,6 +54,7 @@ The expected emissions are 5 and 6.25 tCO2e. The percentage change is 25.00%. Th
 
 | Operation | Input rules |
 |---|---|
+| activity | Supply one facility, one month and the activity code. Omit the region, method, quantity and unit. The response cites the monthly row and returns its value in kWh or litres. Region fields are null and calculation steps are empty. |
 | factor | Supply code, year, region and a grid method for electricity. Returns the source factor in its original denominator. |
 | emissions | Supply one facility and month, or a year, quantity and unit. Send decimals as strings to avoid binary floating-point conversion. |
 | total | Supply one facility and up to 24 distinct months. Every requested month must resolve. |
@@ -66,6 +67,10 @@ Facility rows use `facility_code`, `name` and optionally `region`. Monthly recor
 ## Ask a question
 
 POST `/api/chat` with `{"question":"Calculate 2.5 MWh in India for 2024 using location-based electricity."}` for the synthetic factor above. The expected result is 1.25 tCO2e. The English parser supports a limited set of question patterns. Prefer the structured endpoint for automation. Omitted inputs can trigger `needs_clarification`. No matching accessible row returns `not_found`.
+
+For example, ask "How much electricity did MILL-A use in June 2024?" to retrieve 10000 kWh from the example monthly record. No factor is needed. Missing cells, duplicate records and unrecognized conversions cannot produce a value. The structured equivalent is `{"operation":"activity","factor_code":"GRID_ELEC","facility":"MILL-A","months":["2024-06"]}`.
+
+Questions about selection rules, evidence and definitions generally use prose retrieval. Explicit calculation commands take precedence. This English routing is heuristic. Ask separate questions for policy guidance and arithmetic. Source filtering excludes unsafe passages, table rows and passages missing requested numbers before the final two excerpts are selected. A year in prose is insufficient to establish applicability, so year-specific prose stays extractive. If a draft fails the verbatim check, its choice of citation cannot discard the other retrieved excerpt.
 
 For prose, upload a text document and ask about it with the default scope `tenant`. Other scopes are `shared` and `both` when explicitly enabled. Calculations use tenant tables only. A model reply must reproduce a complete authorized passage with a valid citation to be returned as `answered`. Otherwise the server can return `partial` with verbatim excerpts or abstain. Rule-based filters cover some sensitive and off-topic requests. They are incomplete. The server checks quote and locator identity against the library before output. Exact wording does not establish relevance or currency.
 
@@ -87,4 +92,4 @@ Add `?stream=true` when sending a message for verified server-sent events. The c
 - GET `/api/conversations/{id}/messages?limit=25` returns the newest page in chronological order. Use the first returned position as `before` for an older page. The maximum page size is 50. History includes the original question, response, feedback and server latency in milliseconds. Refused questions are replaced by a placeholder.
 - DELETE `/api/conversations/{id}` permanently removes the thread, turns and feedback. Audit events retain identifiers and actions without conversation text.
 
-Follow-ups use only the immediately preceding accessible turn and the current authorized library. Supported English forms include changing an activity, facility, single month, year, region, grid method or a Scope 1/2/3 topic. A manual amount is never transferred to a different activity. Switching scope or starting another thread clears context. For ambiguous requests, provide the full question. There is no open-ended reasoning over a long transcript. If permissions change, an inaccessible turn is omitted from history and cannot be reused or rated. Thread metadata and original sequence numbers can still show that turns existed.
+Follow-ups use only the immediately preceding accessible turn and the current authorized library. Supported English forms include changing an activity, facility, single month, year, region, grid method or a Scope 1/2/3 topic. For example, "What about MILL-B in July?" changes both the facility and month while retaining the prior year. "Same for MILL-B, same month?" keeps the period. A new facility must match an accessible code or name exactly, ignoring case. A manual amount is never transferred to a different activity. Switching scope or starting another thread clears context. For ambiguous requests, provide the full question. There is no open-ended reasoning over a long transcript. If permissions change, an inaccessible turn is omitted from history and cannot be reused or rated. Thread metadata and original sequence numbers can still show that turns existed.

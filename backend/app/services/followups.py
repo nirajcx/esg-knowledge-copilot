@@ -3,9 +3,14 @@
 import re
 
 from .calculations import Calculation, CannotAnswer
+from .policy import POLICY
 from .questions import COUNTRIES, MONTHS
 
-PREFIX = re.compile(r"^(?:and|what about|how about|same|instead)(?: for| in)?\s+", re.I)
+PREFIX = re.compile(
+    r"^(?:(?:and |now )?(?:what about|how about|same(?: calculation)?|instead|"
+    r"repeat(?: (?:that|it))?|do the same)|and)(?: for| in)?\s+",
+    re.I,
+)
 ACTIVITIES = {
     "electricity": "GRID_ELEC",
     "grid electricity": "GRID_ELEC",
@@ -14,6 +19,10 @@ ACTIVITIES = {
     "lpg": "LPG",
 }
 MONTH = re.compile(r"(" + "|".join(MONTHS) + r")(?: ((?:19|20)\d{2}))?")
+DIMENSION = r"(?:month|period|year|method|activity|fuel|scope|calculation)"
+SAME_CONTEXT = re.compile(
+    rf",? (?:for |in |with |using )?(?:the )?same {DIMENSION}(?: (?:and )?{DIMENSION})*$"
+)
 MISSING = "Please restate the full question with the relevant facility, period and activity."
 
 
@@ -22,6 +31,8 @@ def resolve(question, previous, context):
     text = question.strip().rstrip("?.!").casefold()
     short = PREFIX.sub("", text)
     prefixed = text != short
+    if prefixed and POLICY.search(short):
+        return question, None
     if not previous:
         if prefixed:
             raise CannotAnswer(MISSING)
@@ -42,6 +53,19 @@ def resolve(question, previous, context):
         return question, None
 
     spec = Calculation.model_validate(context)
+    # A label may be followed by an explicit month or a reference to the prior period.
+    if prefixed and spec.facility:
+        short = short.removesuffix(" instead")
+        same = SAME_CONTEXT.search(short)
+        if same and "fuel" in same[0] and spec.factor_code == "GRID_ELEC":
+            raise CannotAnswer("Specify the fuel activity.")
+        short = SAME_CONTEXT.sub("", short)
+        pair = re.fullmatch(
+            rf"([\w .-]{{1,100}}?)(?: (?:in|for) |, )({MONTH.pattern}|(?:19|20)\d{{2}}-\d\d)",
+            short,
+        )
+        if pair:
+            spec.facility, short = pair[1], pair[2]
     month = MONTH.fullmatch(short)
     if month or re.fullmatch(r"(?:19|20)\d{2}-\d\d", short):
         if not spec.facility or len(spec.months) != 1:

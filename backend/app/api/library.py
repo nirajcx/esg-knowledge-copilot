@@ -9,7 +9,7 @@ from sqlalchemy import func, select, text
 
 from backend.app.api.auth import DB, Admin, User, audit
 from backend.app.db.access import visible_datasets, visible_files
-from backend.app.db.models import Dataset, Passage, SourceFile
+from backend.app.db.models import Conversation, Dataset, Passage, SourceFile, Turn
 from backend.app.services.document_processing.validation import MAX_BYTES, validate_file
 from backend.app.services.uploads import temporary_source
 
@@ -165,3 +165,51 @@ def view(
         raise HTTPException(404, "Resource not found")
     audit(db, request, user, "source.view", file_id)
     return results
+
+
+class Overview(BaseModel):
+    documents: int
+    ready: int
+    failed: int
+    conversations: int
+    replies: int
+    cited: int
+    not_found: int
+    helpful: int
+    rated: int
+    average_ms: int | None
+    shared: bool
+
+
+@router.get("/overview")
+def overview(request: Request, db: DB, user: User) -> Overview:
+    counts = visible_files(user).with_only_columns(
+        func.count(SourceFile.id),
+        func.count(SourceFile.id).filter(SourceFile.status == "ready"),
+        func.count(SourceFile.id).filter(SourceFile.status == "failed"),
+    )
+    total, ready, failed = db.execute(counts).one()
+    conversations = select(func.count(Conversation.id)).where(
+        Conversation.owner_id == user.id, Conversation.tenant_id == user.tenant_id
+    )
+    # Count only personal organization-scope turns. PostgreSQL also filters revoked sources.
+    activity = select(
+        func.count(Turn.id).label("replies"),
+        func.count(Turn.id)
+        .filter(func.jsonb_array_length(Turn.response["sources"]) > 0)
+        .label("cited"),
+        func.count(Turn.id)
+        .filter(Turn.response["status"].astext == "not_found")
+        .label("not_found"),
+        func.count(Turn.id).filter(Turn.rating == "up").label("helpful"),
+        func.count(Turn.rating).label("rated"),
+        func.round(func.avg(Turn.latency_ms)).label("average_ms"),
+    ).where(Turn.tenant_id == user.tenant_id, Turn.owner_id == user.id, Turn.scope == "tenant")
+    return Overview(
+        **db.execute(activity).mappings().one(),
+        documents=total,
+        ready=ready,
+        failed=failed,
+        conversations=db.scalar(conversations),
+        shared=request.app.state.settings.enable_shared,
+    )
