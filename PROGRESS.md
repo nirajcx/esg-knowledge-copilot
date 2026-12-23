@@ -7,7 +7,7 @@
 | Public dataset candidate | [Dataset c4a7cc125bab0cfc](KNOWLEDGE_BASE.md) reproduced with identical ZIP bytes across two local builds. Fifty evaluation cases stay local. |
 | Internal Stage A | Merged 24 sources into 1,165 training and 290 validation passages. Notebook 02 accepts the pinned internal ZIP. |
 
-The default suite passes 118 tests and skips 11 opt-in integration tests. The complete local suite passes 129 tests. Ruff lint and format checks pass. All three notebooks were checked locally for structure, empty code outputs and Python syntax. No model training ran locally.
+The default suite passes 119 tests and skips 15 opt-in integration tests. The complete local suite passes 134 tests. Ruff lint and format checks pass. All three notebooks were checked locally for structure, empty code outputs and Python syntax. No model training ran locally.
 
 Checks on the full dataset found zero shared PDF pages, workbook row IDs, activity labels, normalized questions or normalized prose between train and validation. No complete held-out prompt or private source filename was found in the archive. These checks do not establish semantic independence or model accuracy.
 
@@ -33,6 +33,13 @@ The [Stage A run](TRAINING.md) completed 146 updates on Colab. Validation perple
 - A separate private integration check reproduced the supplied workbook calculation and verified three source links for facility, activity and example factor. An initial policy query retrieved introductory material. After filtering by activity, the same query returned the applicable grid section on page 2. A shared-domain question reached the actual Stage B adapter and returned a checked excerpt with partial status. These targeted checks are development diagnostics. Record overlap with any reserved cases in the final report. They do not establish model accuracy or throughput.
 - The persistent demo remains empty of customer data. No training ran and no customer documents or evaluation cases were sent to external services.
 
+## Conversation history, follow-ups and feedback
+
+- Applied Alembic 0004 and checked for schema drift. Added [private threads](docs/grounded_chat.md#saved-conversations), paged turn history, deletion, verified JSON and SSE replies, per-turn latency and feedback updates. Existing standalone chat routes remain stateless.
+- [Tests](backend/tests/test_conversations.py) cover concurrent sends, cross-tenant and same-tenant isolation, permission revocation, independent threads, explicit global fuel confirmation, feedback and cascade deletion. Ran the full offline PostgreSQL, BGE and MPS suite using the README command. All 134 tests passed.
+- A separate four-turn diagnostic used the supplied workbook and example factors in a temporary local database. The assistant retained the facility and month, requested explicit GLOBAL confirmation for diesel and recomputed the next month from current rows. Another tenant received 404. This is a development check, not held-out accuracy. No training ran.
+- Context is limited to the last permitted turn. Long-term conversational reasoning, dashboard metrics, retention policy and reviewed feedback reuse remain open.
+
 ## Next milestone
 
-Add conversation history, follow-ups and feedback. Extend policy handling and review retrieval failures. Run the paired 50-case evaluation before any publication decision. The [requirements tracker](docs/requirements.md) covers the remaining training studio, tenant adaptation, registry, web UI, scale, security and submission work. The developer owns staging, commits and pushes.
+Run the paired evaluation and prioritize the web interface. Extend policy handling and review retrieval failures. Keep publication gated on the 50-case comparison. The [requirements tracker](docs/requirements.md) covers the remaining training studio, tenant adaptation, registry, web UI, scale, security and submission work. The developer owns staging, commits and pushes.

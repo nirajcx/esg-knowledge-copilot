@@ -1,6 +1,6 @@
 # ESG Knowledge Copilot
 
-A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and single-turn chat with checked sources. Customer training, conversation history, the web studio and the final comparison remain open. See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
+A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and private conversation history with checked sources, short follow-ups and feedback. Customer training, the web studio and the final comparison remain open. See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
 
 ## Run the backend
 
@@ -27,6 +27,8 @@ This initializes local secrets once, starts PostgreSQL 17 with pgvector on loopb
 The optional POST `/api/search/preview` takes the same input and returns citation candidates only. It defaults to 503. On an Apple Silicon Mac with [verified local assets](docs/local_inference.md), run `make setup` followed by `ESG_ENABLE_INFERENCE=true uv run --offline --locked --group inference python -m scripts.serve`. The model is experimental. Label and number checks cannot certify a claim. Generated prose is withheld.
 
 ## Calculations and grounded chat
+
+Start a saved thread with `POST /api/conversations` and send turns to `POST /api/conversations/{id}/messages`. See the [history, follow-up and feedback examples](docs/grounded_chat.md#saved-conversations).
 
 See the [runnable examples](docs/grounded_chat.md) for `POST /api/calculations`, `POST /api/chat` and `POST /api/chat/stream`. With the verified local assets, `make rag` starts the API and ingestion worker with the optional BGE encoder and Qwen adapter. The default `make backend` uses lexical retrieval and extractive excerpts. Both modes support deterministic calculations. The shared corpus is separately opt-in for approved internal use.
 

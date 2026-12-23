@@ -69,4 +69,22 @@ POST `/api/chat` with `{"question":"Calculate 2.5 MWh in India for 2024 using lo
 
 For prose, upload a text document and ask about it with the default scope `tenant`. Other scopes are `shared` and `both` when explicitly enabled. Calculations use tenant tables only. A model reply must reproduce a complete authorized passage with a valid citation to be returned as `answered`. Otherwise the server can return `partial` with verbatim excerpts or abstain. Rule-based filters cover some sensitive and off-topic requests. They are incomplete. The server checks quote and locator identity against the library before output. Exact wording does not establish relevance or currency.
 
-POST `/api/chat/stream` accepts the same body. Parse server-sent events named `token` (JSON strings) and `complete` (the final response with sources and helper results). Validation finishes before the first event. This trades first-token latency for withholding unsupported drafts. There is no stored conversation memory yet.
+POST `/api/chat/stream` accepts the same body. Parse server-sent events named `token` (JSON strings) and `complete` (the final response with sources and helper results). Validation finishes before the first event. This trades first-token latency for withholding unsupported drafts. The standalone route does not save history.
+
+## Saved conversations
+
+Use the same bearer token throughout. The original chat routes remain stateless. Use the conversation routes to persist a question and its verified response in one turn. For the two synthetic CSVs above, try this sequence.
+
+1. POST `/api/conversations` with `{"title":"Monthly emissions"}` or `{}`. Keep the returned `id`.
+2. POST `/api/conversations/{id}/messages` with `{"question":"Calculate location-based electricity emissions for MILL-A in India in June 2024"}`. Expect 5.00 tCO2e.
+3. POST to the same URL with `{"question":"And for diesel?"}`. The regional diesel factor is missing. The service asks for an explicit choice before applying the global factor.
+4. Send `{"question":"Use GLOBAL"}`. Expect 0.50 tCO2e using 200 litres. Send `{"question":"And for July?"}` to use 250 litres, which yields 0.63 tCO2e after rounding.
+5. POST `/api/messages/{message_id}/feedback` with `{"rating":"down","reason":"Please explain the rounding."}`. Acceptable ratings are `up` and `down`. The optional reason is limited to 500 characters. A later rating replaces the previous one. Feedback never enters training automatically.
+
+Add `?stream=true` when sending a message for verified server-sent events. The complete event includes the same IDs, position, latency, helper results and citations as the JSON response. A message ID identifies the assistant reply in a paired turn. The server commits the turn before sending events. If the connection drops, check history before retrying. A repeated POST creates another turn.
+
+- GET `/api/conversations?limit=25&offset=0` lists the owner's threads by recent activity.
+- GET `/api/conversations/{id}/messages?limit=25` returns the newest page in chronological order. Use the first returned position as `before` for an older page. The maximum page size is 50. History includes the original question, response, feedback and server latency in milliseconds. Refused questions are replaced by a placeholder.
+- DELETE `/api/conversations/{id}` permanently removes the thread, turns and feedback. Audit events retain identifiers and actions without conversation text.
+
+Follow-ups use only the immediately preceding accessible turn and the current authorized library. Supported English forms include changing an activity, facility, single month, year, region, grid method or a Scope 1/2/3 topic. A manual amount is never transferred to a different activity. Switching scope or starting another thread clears context. For ambiguous requests, provide the full question. There is no open-ended reasoning over a long transcript. If permissions change, an inaccessible turn is omitted from history and cannot be reused or rated. Thread metadata and original sequence numbers can still show that turns existed.
