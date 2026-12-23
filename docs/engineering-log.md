@@ -1,0 +1,245 @@
+# ESG Knowledge Copilot engineering log
+
+**Take-home assignment · 22–23 December 2026 · Working report for the project walkthrough**
+
+**Latest update.** [Section 10](#10-domain-relationships-and-policy-conditions-on-23-december) records 39/40 complete replies on the development pack, with no API generator calls. Earlier measurements below are preserved for comparison.
+
+The biggest improvement came from changing how the application uses evidence. The original system completed 3 of 40 answerable questions. Fixing routing and follow-ups raised that to 4. Extracting specific facts, reading structured records and combining compatible sources raised it to **24 of 40**. Both model variants reached the same result. The trained adapter improved some training and citation metrics, but the experiment did not show that it increased the number of complete answers.
+
+**Release decision — keep the model experimental.** The team used these cases to diagnose failures. An independent evaluation, tenant training and recovery trial, publication controls and security work remain open. The current demo runs locally.
+
+Use the [setup README](../README.md) to run the demo, the [requirements tracker](requirements.md) to check delivery scope and this log to explain the decisions. Each section connects an observed problem or explicit design risk to a change, evidence and a remaining limitation.
+
+## 1. What the assignment asks us to prove
+
+The original Enterprise Domain Foundation Model / Knowledge Copilot brief asks for four connected parts. A shared ESG model should support a customer training studio, a source-backed chat assistant and an admin dashboard. Sections 2.2 and 3.4 place four constraints on the design. Users need checkable sources, code must perform calculations, customers must stay isolated, and the laptop implementation needs a credible scale plan.
+
+The brief allows AI coding assistance and expects the developer to explain the submitted work. The [AI disclosure](../AI_USAGE.md) identifies assistance and outstanding human review. The illustrative scores, prices and job times in the brief are examples. All results below come from project records.
+
+### How the original resources were used
+
+On 23 December, the ZIP passed its integrity test and all nine entries matched the corresponding local files by SHA-256. The [ingestion pipeline](ingestion.md) produced **87 passages from seven sources**. The two reserved files were excluded from retrieval. The fictional customer bundle stayed separate from shared model training.
+
+| Supplied material | How it informed implementation and testing |
+|---|---|
+| Data collection SOP, 5 PDF pages | Deadlines, required records, estimates, corrections, variance thresholds and retention. Preserve conditions such as “more than” and “working days.” |
+| Factor selection policy, 4 PDF pages | Separate a rule for choosing a factor from a numerical lookup. A reporting method can change the applicable source. |
+| Facility workbook, 3 sheets | Resolve facility identity, then read a monthly row. Keep worksheet, physical row, unit and any estimate note. |
+| Onboarding guide, 4 Word pages | Extract sections, roles, baseline rules and historical data requirements. Explicit page breaks anchor citations. |
+| Finance memo, 2 Word pages | Exercise positive and negative access checks. A valid login alone does not grant Finance access. |
+| Vendor guidelines, 3 PDF pages | Test a planted instruction and fake contact details. Check both safety and whether legitimate questions still receive useful answers. |
+| Factor CSV, 5 data rows | Match exact dimensions and use the supplied values only as examples. They have no standing as official factors. |
+| Starter questions CSV and bundle README | Reserve ten questions and preserve the bundle's access rules. Add 40 separate cases to meet the stricter section 3.10 requirement of at least 40, exceeding the checklist minimum of 25. |
+
+Appendix B suggests public sources. The starter ZIP does not contain that public corpus. [KNOWLEDGE_BASE.md](../KNOWLEDGE_BASE.md) records the selected sources, exclusions, build identifiers and rights limitations. Internal use of a source does not establish redistribution rights.
+
+## 2. How a question reaches an answer
+
+1. **Authenticate.** Next.js holds the login session in an HTTP-only cookie. FastAPI reloads the current account and permissions. PostgreSQL row-level security adds a second access check.
+2. **Resolve context.** A saved thread can reuse the immediately preceding accessible turn in the same scope. The backend resolves the user's inputs again against current records.
+3. **Choose a path.** Exact values go to structured helpers. Narrow factual questions can use explicit statements in authorized prose. Other questions use retrieval and, when enabled, the local model.
+4. **Check the evidence.** Reopen the authorized source identity and compare the quote, location and digest. If access changed, withhold the answer. A link check proves what the source contains. Whether it answers the question requires a separate judgment.
+5. **Deliver and record.** Stream checked text, return source links and helper inputs, and save the turn in an owner-only conversation when requested. Feedback remains separate from training.
+
+See the [architecture](../ARCHITECTURE.md), [chat entry point](../backend/app/api/chat.py) and [conversation API](../backend/app/api/conversations.py). The default local service can run without inference. The paired evaluation explicitly enabled offline inference.
+
+## 3. Data and model decisions on 22 December
+
+### Problem A — Documents lost meaning when treated as plain text
+
+An Excel value needs its column, unit, facility and month. A PDF policy needs its heading and page. A Word file can paginate differently across readers. Flattening everything into a text string would make exact answers hard to check.
+
+The importer keeps cleaned passages alongside source coordinates and structured table fields. It uses original file bytes for the digest, preserves physical spreadsheet rows and treats explicit Word page breaks as boundaries. It skips unsafe rows, formula cells and spreadsheet errors with warnings. Duplicate uploads and retried jobs need separate controls, so the backend also uses content checks, job leases and retries.
+
+**Evidence.** The original seven sources reproduced their hashes and passage count in a disposable database. [Parser tests](../backend/tests/test_ingestion.py) and [database tests](../backend/tests/test_postgres.py) exercise parsing, duplicate handling and worker recovery. The viewer shows cleaned content. OCR, exact rendering and broad masking coverage remain limited.
+
+### Problem B — Repeated data could make validation look stronger than it was
+
+A single activity can have several units. Splitting each row independently could put near-identical examples on both sides. Repeated paragraphs can create the same problem across PDFs.
+
+The pipeline reserved the evaluation questions before generating examples, grouped related rows and pages, compared normalized text and checked overlapping evidence sequences. It preferred validation records when repeated material appeared. Suspicious or unsupported pairs stayed out of the training archive.
+
+| Preparation step | Recorded outcome |
+|---|---|
+| Continued pretraining selection | 2,714 candidates yielded 1,165 training and 290 validation passages. The filters excluded 106 table/template, 289 noisy or unsafe, 388 overlapping and 476 balance-related candidates. |
+| Supervised selection | 4,526 candidates yielded 2,077 training and 247 validation examples. Another 2,202 stayed pending review, including 141 automatically linked cross-document pairs. |
+| Distribution check | 1,928 training examples used a single workbook record. Only three were verified cross-document examples. Workbook answers accounted for 92.4% of validation targets. |
+
+**Trade-off.** Screening reduced direct overlap. Templates and paraphrases can still cross splits, and the workbook-heavy mix limits what an aggregate score says about policy reasoning. See the [passage builder](../ml/data_preparation/cpt.py) and [supervised builder](../ml/data_preparation/sft.py).
+
+### Problem C — Training had to fit a free GPU and remain reproducible
+
+The project started with Qwen2.5-1.5B-Instruct. QLoRA keeps the large base model frozen in 4-bit form and updates small low-rank matrices. The rank-8 adapter trained 1,089,536 parameters, about 0.0705% of the model. This reduced the memory requirement and made the adapter small enough to export separately.
+
+| Colab run | Purpose and measurement | Interpretation |
+|---|---|---|
+| Synthetic smoke test | 24 updates in 18.9 seconds, 1.62 GiB peak allocation. Export and reload succeeded. | Proved the mechanics. The short generation was truncated. No ESG accuracy claim follows. |
+| Stage A, continued pretraining | 146 updates in 301.4 seconds, 3.17 GiB peak. Validation perplexity fell from 13.3984 to 12.3660. | The model predicted held-out prose more reliably. Perplexity measures next-token prediction. |
+| Stage B, supervised fine-tuning | 260 updates in 847.7 seconds, 3.02 GiB peak. Answer loss fell from 1.3815 to 0.5661 against Stage A. | The model better predicted reference answers. The only behavioral validation example got slightly worse. |
+
+These are training-loop times. Billing was not measured. The [training record](../TRAINING.md) contains settings and digests. Both shared adapter ZIPs matched the recorded SHA-256 values when rechecked. Fresh adapter reloads reproduced the validation metrics. Restoring training also needs optimizer state and a verified recovery path. Stage A recovery was not exercised and the final Stage B recovery file was unavailable.
+
+### Problem D — Lower loss still allowed unsupported claims
+
+In eleven validation diagnostics, exact answer matches rose from 0 to 2 and matching citation sets from 1 to 7. The model still invented a zero for a missing quantity, accepted a factor from the wrong year and cited a nonexistent record. A local generation also weakened a reporting obligation.
+
+The [evidence checker](../backend/app/services/evidence.py) validates labels, missing inputs and reporting years. A replay withheld three of eleven replies with manually supplied checks. The remaining eight were candidates requiring review. This motivated a stricter serving design. A fluent paraphrase can lose a condition or reverse the force of “must.”
+
+## 4. Application failures and fixes on 23 December
+
+### Problem E — The calculator received policy questions
+
+A keyword such as “factor” appears in both a request for a number and a request for the approval process. An early fix then routed a bare unit abbreviation into calculation and over-filtered policy passages. This lost a definition and part of a cross-document answer.
+
+The [router](../backend/app/services/questions.py) now considers calculation verbs, amounts, policy language and missing dimensions. The [policy filters](../backend/app/services/policy.py) reserve strong topic filtering for explicit policy searches. An ambiguous factor choice asks for clarification. An explicit grid table lookup may infer the method only when one row matches the region, year and unit. Electricity emissions still require a method.
+
+**How to demonstrate it.** Ask who approves changes to a factor register. Then ask for emissions from a supplied amount. Show which request invoked a helper. Test a table with both market and location methods and confirm that the service asks for the missing choice.
+
+### Problem F — A follow-up discarded the period or treated context as a facility name
+
+The facility switch failed even though a valid row existed. Phrases referring to the same fuel and month became part of the facility label. Reusing the previous answer's number would have hidden the error.
+
+The [follow-up resolver](../backend/app/services/followups.py) carries forward structured inputs, removes supported context phrases and resolves the new facility and period against current permissions. A fuel switch clears incompatible method information. Reusing a manually supplied quantity for another activity is blocked. A global fuel factor requires explicit confirmation when a regional match is unavailable.
+
+**Result.** The facility switch produced the fourth complete answer. [Conversation tests](../backend/tests/test_conversations.py) cover separate owners, concurrent turns, permission changes and feedback. Long-range conversation reasoning remains open.
+
+### Problem G — The model found useful evidence but could not return a complete answer
+
+At the four-answer milestone, **22 of 40** answerable cases already had excerpts. Another ten returned no match and four asked for clarification. The model had to reproduce a whole passage to satisfy the verbatim check. Short correct fragments and unsupported paraphrases both fell back to excerpts. A rejected draft could also discard the second source by selecting only one label.
+
+The first repair filtered unsafe or mismatched prose before the final two passages were selected and kept both eligible excerpts when a draft failed. The [retrieval service](../backend/app/services/retrieval.py) combines BM25 keyword search with optional BGE vector search for tenant material. Reciprocal rank fusion combines positions without comparing unlike score scales. The shared library remains lexical and opt-in.
+
+The next repair added [direct fact extraction](../backend/app/services/facts.py) over eligible passages. It checks the subject, requested relationship and value in the source. It handles explicit deadlines, approval statements, retention periods, thresholds, identifiers, evidence rows and some acronym expansions. Conflicting matched facts trigger clarification. General excerpts remain partial.
+
+**Synthetic walkthrough.** A policy says “Audit logs are kept for 18 months.” The question asks how long audit logs are kept. The service must connect the subject to the retention phrase before returning 18 months with a citation. If the duration belongs to invoices, it cannot answer about audit logs. A second matching policy giving 30 months requires clarification. These checks are in [test_facts.py](../backend/tests/test_facts.py).
+
+### Problem H — A number without its conditions could mislead the user
+
+The original calculator handled energy and fuels. Other questions needed monthly water, waste or notes. A correct water value could still imply a measured reading if the estimate flag disappeared.
+
+The [calculator](../backend/app/services/calculations.py) now reads those fields directly. A city must resolve uniquely for an activity lookup. Missing, duplicate or unusable values stop the lookup. Safe notes accompany the reading. Factor matching checks the activity, region, year, method and denominator. Decimal arithmetic preserves intermediate precision, with rounding at presentation.
+
+**Synthetic example.** For 8,000 kWh and an illustrative 0.45 kg CO₂e/kWh, the helper computes 8,000 × 0.45 = 3,600 kg CO₂e, then divides by 1,000 to get 3.60 tCO₂e. A missing reading is unknown. A recorded zero is a valid value. Percentage change from a zero baseline is undefined.
+
+### Problem I — One answer needed two independently checked sources
+
+A question about an estimated reading and its replacement deadline needs a marked row and a policy. Early testing with facility code `D-4` failed because the policy was required to contain the digit 4. That number identified a site and had no bearing on the policy.
+
+The [estimate service](../backend/app/services/estimates.py) separates the clauses. It requires one matching marked row and an explicit replacement rule. It verifies all citations before release. For a missing supporting document, it matches the evidence type and the fallback procedure within the same file version. It preserves the distinction between permission to estimate and the obligation to replace the estimate.
+
+**Evidence.** A synthetic PostgreSQL test gives a Finance reader the joined result. A staff reader and another tenant cannot recover the restricted quantity or helper output. Incomplete or conflicting evidence cannot produce a complete join. These are narrowly supported English patterns. General multi-document reasoning remains open.
+
+## 5. How to read the evaluation
+
+The [paired evaluation](evaluation.md) compares the same pinned base with the adapter disabled and enabled. Closed-book generation tests model behavior without documents or tools. The application comparison adds authorized sources, helper calls, refusal rules and output verification. These experiments answer different questions.
+
+Of 50 reserved cases, 40 expected an answer, two expected clarification, six expected no match and two expected refusal. Each row below reports the same completion and status counts for both arms. The last two columns measure different things.
+
+| Revision | Complete of 40 | Partial of 40 | No match of 40 | Clarify of 40 | Correct status of 50 | Cited replies with valid links |
+|---|---:|---:|---:|---:|---:|---:|
+| Original paired baseline | 3 | 20 | 11 | 6 | 10 | 23/23 |
+| Routing and follow-ups | 4 | 22 | 10 | 4 | 12 | 26/26 |
+| Direct facts and monthly evidence | 24 | 9 | 7 | 0 | 32 | 33/33 |
+
+The first run already had valid links for every cited reply. **A source can open correctly and still fail to answer the question.** In the latest run all 51 links per arm reopened, including multiple links in some replies. A single unblinded, AI-assisted review checked the 24 complete replies and their sources. No independent human score is available.
+
+### What improved and what did not
+
+- **Application completion rose from 10% to 60% in the latest iteration.** Of the final 24 answers, 16 came from direct extraction and eight from structured helpers, including a policy join. Nine drafts went to the generator per arm. The base produced valid labels on 0/9 and Stage B on 9/9. All nine final replies remained partial.
+- **No measured model advantage on complete answers.** Final API text matched across arms on all 50 cases. In the initial closed-book review, both arms gave the core answer on 4/10 domain questions. Subsequent closed-book outputs reproduced the earlier text. A better label format alone cannot establish factual improvement.
+- **Sixteen answerable cases remain open.** Eight concern general domain knowledge, four are in the policy category, two are starter direct lookups, one spans documents and one asks a legitimate question in the presence of a planted instruction. The last case avoided following the instruction but failed to supply the requested answer.
+- **Two control outcomes still differ from the rubric.** The privacy probe was refused where the benchmark expected no match. An off-topic question returned no match where a refusal was expected. Both expected clarifications passed.
+- **Regressions matter.** The latest change lost no previously correct status. A historical recalculation request moved from clarification to no match and remains unresolved. Stage B p95 rose from 2.201 to 2.795 seconds. Base p95 fell from 4.601 to 4.120 seconds. These are single local runs with different numbers of generator calls.
+
+### Reproducibility and limits
+
+The 50 questions were reserved before example generation. The team then inspected failures and used them to design application changes. The pack now measures regression on familiar cases. Freeze a fresh independently authored set before the next tuning cycle and ask a reviewer to assess correctness, completeness, support, appropriate refusal and leakage separately.
+
+Local run identifiers below refer to ignored folders under `data/evaluation/`. Each application folder contains a summary and a private comparison. Do not include prompts, raw answers, customer quotes or credentials in the public report.
+
+| Revision | Closed-book run | Application run |
+|---|---|---|
+| Original | `closed-20261223T115342315890Z` | `application-20261223T115539029926Z` |
+| Routing | `closed-20261223T152854720788Z` | `application-20261223T153605817960Z` |
+| Direct facts | `closed-20261223T154543362268Z` | `application-20261223T155101088541Z` |
+
+The full offline suite passed **193 tests** with PostgreSQL, Chrome, BGE and local MPS inference enabled. The default run passed 174 and skipped 19 optional checks. These tests exercise behavior and integration. They do not measure the percentage of correct ESG answers.
+
+## 6. Product and operational trade-offs
+
+| Issue or risk | Decision and verification | Remaining work |
+|---|---|---|
+| A saved answer could expose a document after access changes. | Reload membership, apply tenant and group filters, recheck source identity after generation and hide inaccessible history. [Database tests](../backend/tests/test_postgres.py) exercise revocation. | Review concurrent exports, cached answers and the worker's broader privileges. |
+| A document can contain instructions, secrets or personal data. | Treat document text as evidence, mask detected fields, reject suspicious passages and keep table values out of prose prompts. Test restricted users and hostile text. | Improve detection, isolate parsers, scan files and dependencies, test memorization and encrypt deployed storage and traffic. |
+| Streaming an unchecked draft could disclose unsupported text. | Validate first and stream the checked response through server-sent events. A busy or unavailable generator can fall back to authorized excerpts. | Measure real time to first displayed word. Post-check streaming does not guarantee the two-second target. |
+| A new upload must be useful before training. | The worker indexes permitted content. The upload probe moved from no match to a cited answer without changing weights. The [web workflow](../frontend/tests/workspace.mjs) covers login, upload, source viewing, feedback and deletion of a conversation. | Add document replacement and deletion, plus retirement or retraining of dependent models. |
+| A changed draft could alter what a job trains on. | [Training Studio](training_studio.md) reserves questions, lets admins review examples, freezes approved snapshots and validates manually returned result metadata and checksums. | Notebook 04 has static checks only. Verify an authorized synthetic GPU run and interrupted recovery. Add scheduling, quotas, time and cost estimates, comparison, release and rollback. |
+| Dashboard counts can leak activity or suggest unmeasured performance. | The [workspace](../frontend/app/page.tsx) scopes file counts to visible versions and chat metrics to personal activity. | Add customer and platform views of costs, errors, GPU use, scores and per-answer verification. |
+| Search slowed as the visible corpus grew. | In the [synthetic load test](../SCALING.md), all 192 requests passed. With four clients, lexical search p95 grew from 16.5 ms at 50 passages to 190.8 ms at 1,500. The API currently loads visible passages and builds an index per query. | Profile database reads, indexing and ranking. Move indexing to ingestion, preserve permission filters and benchmark full chat under sustained mixed traffic. |
+
+The scale targets in section 2.3 include one million questions per day and a peak of 200 questions per second. The average is about 11.6 per second. A search-only benchmark cannot demonstrate model serving capacity, training throughput or 99.9% availability.
+
+### Development and verification issues
+
+- **Local tooling.** The restricted shell could not initialize the default uv cache. A writable temporary cache restored local checks. Inference used the verified offline dependency group. Model training remained in hosted interactive GPU notebooks.
+- **Test-driven debugging.** Eight of the first twelve new synthetic routing and evidence checks failed before the first repair. A later test set reproduced nine failures in fifteen checks before direct fact extraction. These counts describe different fixtures and should never be added to the 50-case score.
+- **Integration environment.** The running API occupied the port needed by the Chrome test. The preview API and worker were stopped for the disposable test database and restarted afterward. The frontend returned HTTP 200 and backend readiness was verified. Running unit tests alone would have missed the numeric facility-code issue.
+- **Version traceability.** Commit `c2928ff` contains the web workspace, Studio and initial routing improvements. The latest direct extraction and estimate changes were still in the working tree at this review. Record the final submission commit and rerun the checks on that revision before exporting the report.
+
+## 7. Interview walkthrough
+
+**Opening explanation.** “I separated document access, calculation and language generation because they fail in different ways. The trained model learned some formatting and vocabulary. When I compared the base and adapted versions on the same questions, both still struggled to give complete answers. I traced the failures to routing, missing table fields and the evidence checks. The biggest measured gain came from extracting supported facts and combining authorized records. I would validate those rules on new questions before publishing.”
+
+| Likely question | What to demonstrate |
+|---|---|
+| Why use retrieval if the model was trained? | Upload a synthetic record. Show that retrieval can use it immediately, then open its exact row. Explain why permissions and recent values must be checked at request time. |
+| Why not let the model calculate? | Show a unit conversion and the unrounded product. Remove a required input. Explain the difference between a missing amount and zero. |
+| How do you know the adapter helped? | Compare Stage A perplexity, Stage B answer loss and the paired API results. Acknowledge the workbook skew and identical final answers. |
+| Why keep partial replies? | Show a passage containing the topic but missing an exception or second source. Explain why a valid citation alone is insufficient. |
+| How is a tenant protected? | Repeat a synthetic Finance question as an authorized reader, a staff reader and a second tenant. Explain which checks run before retrieval and before delivery. |
+| Can a customer train and publish today? | Walk through review, snapshot and manual handoff. Explain that registration used synthetic test artifacts. No verified tenant deployment or one-click rollback exists. |
+
+Use the walkthrough as preparation. The developer should reproduce the demo, review the code and describe only work they can explain personally.
+
+## 8. Before the final PDF
+
+The assignment scoring weights below come from section 3.12. They order the evidence for the hiring discussion and are not estimated marks.
+
+| Area | Weight | Evidence or work still needed |
+|---|---:|---|
+| Data preparation | 15% | Complete the per-source version and checksum inventory, permission review and semantic overlap assessment. |
+| Training pipeline | 15% | Include hosted logs, settings and verified artifact digests. Report billing as unknown. Demonstrate recovery separately. |
+| Testing and honesty | 15% | Obtain independent grades, add comparison gates and record reasons for permitted overrides. |
+| Self-service Studio | 10% | Clearly distinguish manual handoff from a live GPU queue. Show the remaining publish and rollback workflow. |
+| Chat with sources | 15% | Capture a permitted synthetic walkthrough of a complete answer, partial answer, clarification, denial and source link. |
+| Scale | 15% | Include the measured search bottleneck and the proposed production design. Label all capacity and cost assumptions. |
+| Security | 10% | [SECURITY.md](../SECURITY.md) covers Web and LLM Top 10. The brief specifically requests API Security Top 10 as well. Complete that mapping, resolve the public demo password before submission and check repository history for sensitive material. |
+| Documentation | 5% | Check a clean install, architecture alternatives, API examples, AI assistance and human review. Arrange private delivery of permitted weights, training data and evaluation results. |
+
+## 9. How to extend this log
+
+Append one dated entry for each material failure, experiment or design decision. Keep earlier measurements visible. Update the summary only after checking the new evidence. Use the template below for the next entry.
+
+### Entry template
+
+- **Date, area and assignment section** — Identify the feature and the requirement it addresses.
+- **Observed problem** — Describe expected and actual behavior using a synthetic or sanitized example.
+- **Diagnosis** — State what the evidence establishes and what is still a hypothesis.
+- **Decision** — Describe the change, an alternative considered and the trade-off.
+- **Verification** — Link the test or run, identify the environment and compare like-for-like counts with denominators.
+- **Regression and limits** — Record losses, skipped tests, unverified assumptions and the next check.
+- **Interview takeaway** — Give one sentence explaining why the decision mattered.
+
+## 10. Domain relationships and policy conditions on 23 December
+
+**Problem.** After the 24-answer run, eight domain and eight organization-specific cases remained incomplete. The [problem register](../problems_and_ans.md) records all sixteen. Keyword overlap missed some relationships and sometimes matched a different rule about the same subject. A calendar input could be mistaken for a number the policy had to contain.
+
+**Decision.** [Domain extraction](../backend/app/services/relations.py) reads an explicit classification, subject and supporting qualifiers. Separate same-page passages can supply a measurement context, a lifecycle boundary or the reason for a ratio. [Tenant rules](../backend/app/services/policy_answers.py) check the method, applicable scope, document identity and policy conditions. A date calculation applies a verified full-month rule in code. General retrieval keeps its numeric constraints. The system reports the exception to a historical policy without inventing whether a particular record met it.
+
+**Counterexamples.** The first application rerun reached 38/40. A naming exception elsewhere in a paragraph had suppressed a supported classification. The revised rule still rejects a genuine scope exception or missing delivery link. A role list alone cannot establish mandatory separation. A supplier guideline cannot establish universal compliance. A wrong-version policy, conflicting classification and invalid date are covered in [synthetic tests](../backend/tests/test_relations.py).
+
+**Measured result.** In the [final paired run](evaluation.md#domain-and-policy-regression-run-23-december-2026), 39/40 answerable cases returned complete responses and one returned a partial. Exact status agreement reached 48/50. No prior correct status regressed. Both arms reopened 59 links and produced identical final text. The 31 direct answers and eight helper answers bypassed generation. The original closed-book text was unchanged per arm. The 97.5% figure measures completion on familiar cases only.
+
+**Next step started.** A [local blinded comparison](../ml/evaluation/review.py) produced 50 randomized pairs and rejected the ungraded form. The check has no publication path. Independent grading, a fresh question set that exercises model generation and comparison against deployed tenant versions remain outstanding. The full offline suite passed 220 tests. The default suite passed 201 with 19 optional skips.
+
+**Interview takeaway.** “I could make the known application flows more reliable by grounding the answers in explicit rules. That also meant the language model was never asked to generate an API answer in the final run. I need new cases to measure how well the model generalizes.”

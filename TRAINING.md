@@ -115,3 +115,9 @@ The archive and its four files are stored under the ignored directory `data/arti
 | `adapter_model.safetensors` | `a5582a9702d732126ce4b7735a21214ded88dbf94ec0e7316763d146436a2410` |
 
 The ZIP contains the updated adapter for use with the original pinned Qwen base. Recovery state is separate. The final SFT recovery file was unavailable during export verification.
+
+The [50-case paired evaluation](docs/evaluation.md) covers closed-book inference and the full chat API. Stage B remains experimental.
+
+## Tenant adapter handoff
+
+[Training Studio](docs/training_studio.md) exports a private reviewed snapshot and [notebook 04](ml/notebooks/04_tenant_adapter.ipynb). Its training switches default to false. A fresh tenant adapter starts from the pinned base and does not overwrite Stage B. The notebook has only been checked statically. No tenant training metrics are available. Synthetic report checks exercise the registration API only.

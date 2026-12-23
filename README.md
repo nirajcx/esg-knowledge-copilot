@@ -1,6 +1,8 @@
 # ESG Knowledge Copilot
 
-A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and private conversation history with checked sources, short follow-ups and feedback. Customer training, the web studio and the final comparison remain open. See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
+A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and private conversation history with checked sources, short follow-ups and feedback. The Next.js workspace includes sign-in, dashboard, document management and chat. The [Training Studio](docs/training_studio.md) supports admin review, versioned handoff and local result registration. Tenant adapters are experimental and cannot be served yet. See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
+
+See the [problems and answers register](problems_and_ans.md) for the 16-case investigation. Read the [engineering log and interview walkthrough](docs/engineering-log.md) for the problems encountered, design decisions, measured improvements and remaining submission gaps.
 
 ## Run the backend
 
@@ -12,13 +14,35 @@ make backend
 
 This initializes local secrets once, starts PostgreSQL 17 with pgvector on loopback port 55432, applies Alembic migrations, seeds two organizations, then starts one worker and the API. The API listens on [127.0.0.1:8000](http://127.0.0.1:8000/docs). Check [readiness](http://127.0.0.1:8000/health/ready) and [OpenAPI](http://127.0.0.1:8000/openapi.json). Stop the API and worker with Ctrl+C. Use `docker compose stop db` to stop the database while preserving the volume.
 
-- Generated passwords are in ignored `data/demo-accounts.json`. Each of `northwind` and `contoso` has an `.admin` account with upload and Finance access, an `.analyst` with staff access and a `.finance` reader with both groups. No customer files are seeded.
+- Fresh local demos use `admin` / `Admin@123` for the Northwind administrator. This public default is for loopback demos only. Existing installations keep their credentials across restarts. See ignored `data/demo-accounts.json` for all accounts. Both administrators have upload and Finance access. Each tenant also has an `.analyst` with staff access and a `.finance` reader with both groups. No customer files are seeded.
 - The ignored `.env` holds independent owner, API, worker and JWT secrets. See [.env.example](.env.example) for names and defaults. Keep these files private. Database role passwords initialize once on an empty volume. Changing environment values alone does not rotate credentials.
 - Use `ESG_DB_PORT` for a different local port. Internal database host and name default to `127.0.0.1` and `esg`. Keep the demo on loopback. The setup has no TLS termination, antivirus or managed encryption at rest.
 
+## Run the web workspace
+
+Keep `make backend` or `make rag` running. With Node.js 24 and npm installed, open a second terminal in the repository root.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open [ESG Copilot](http://127.0.0.1:3000). Use the generated local credentials above. Start with the admin account to upload a document to Staff or Finance. Wait for Ready, search or inspect the extracted text, then open Copilot. CSV data starts after the header on the CSV sheet. Use the workbook tab name for XLSX. Select a citation to reopen the cleaned source. Shared search in chat appears only when enabled. Use a reader account to verify the narrower controls.
+
+The dashboard counts accessible document versions, ready versions and personal conversations. Refresh the dashboard to update counts. The Documents tab polls pending jobs automatically. The library keeps existing versions. Replacement, deletion and an original binary viewer are still pending.
+
+### Training Studio
+
+Open [Training Studio](http://127.0.0.1:3000/#studio) as an admin. Read the [workflow and privacy limits](docs/training_studio.md) before use. Studio and its browser check need the local ignored data/evaluation/heldout.jsonl and data/raw/starter_test_questions.csv. Training never starts on this machine.
+
+### Web checks
+
+Run `npm run check` and `npm run build` in frontend. For the synthetic browser test, first run `make setup` from the repository root and leave ports 8000 and 3198 free. Run `npm test` in frontend with Google Chrome installed. It uses a temporary PostgreSQL database and a production Next.js build. The test signs in, uploads a synthetic file, searches, checks citations and persistent feedback, deletes its conversation and checks a second tenant. No customer documents or model training are needed.
+
 ## Exercise the API
 
-1. In Swagger UI, POST `/api/auth/login` using the generated credentials, for example `{"username":"northwind.admin","password":"<local password>"}`. A successful response looks like `{"access_token":"<JWT>","token_type":"bearer","expires_in":1800}`. Enter only the token in **Authorize**.
+1. In Swagger UI, POST `/api/auth/login` using the generated credentials, for example `{"username":"admin","password":"<local password>"}`. A successful response looks like `{"access_token":"<JWT>","token_type":"bearer","expires_in":1800}`. Enter only the token in **Authorize**.
 2. GET `/api/datasets`. Choose the staff ID. POST a UTF-8 text file containing “The kiln runs on purchased electricity.” to `/api/datasets/{dataset_id}/files` as multipart field `file`. Use the Finance dataset for restricted documents. Supported formats are PDF, DOCX, XLSX, CSV, TXT and Markdown up to 12 MiB. Supply Content-Length. Keep test cases and uploaded training pairs out of this source endpoint.
 3. Poll GET `/api/jobs/{id}` using the returned file ID until `ready` or `failed`. A new upload returns 202. Identical bytes in the same dataset return the existing record with 200. See the newest uploads at GET `/api/datasets/{dataset_id}/versions?limit=25`. Pass the last version as `before` for the next page.
 4. POST `/api/search` with `{"question":"kiln electricity"}`. A match contains the filename, SHA-256, passage and file IDs, cleaned quote, page or sheet and row, and an authenticated `open_url`. GET that path using the same bearer token to view the cleaned location. An empty list means no match. Search currently covers authorized tenant uploads only.
@@ -48,3 +72,17 @@ ESG_TEST_BGE=1 ESG_TEST_POSTGRES=1 ESG_TEST_MPS=1 uv run --offline --locked --gr
 ```
 
 See [architecture](ARCHITECTURE.md), [ingestion](docs/ingestion.md), [sources and usage constraints](KNOWLEDGE_BASE.md) and [training measurements and reproduction](TRAINING.md). Training runs only in interactive free Colab or Kaggle GPU notebooks. Private files, evaluation cases and weights are excluded from Git.
+
+The [50-case paired evaluation](docs/evaluation.md) covers closed-book inference and the full chat API. Stage B remains experimental.
+
+## Dashboard and version comparison
+
+Your chat activity covers saved organization-only turns visible to your account. It shows replies, replies with sources, missing answers, helpful ratings over all ratings, and mean backend latency. A source count does not establish correctness. Deleted turns disappear from the totals after refresh.
+
+In Documents, open a ready version. When another ready version with the same filename is loaded in the same dataset, use **Compare with** and **View text** to read the same page or sheet and row side by side. Load older versions first if necessary. Comparisons use cleaned text. Both uploads remain searchable.
+
+See [AI assistance and review](AI_USAGE.md) for the disclosure and human review checklist.
+
+See the [local load test and scaling plan](SCALING.md) for reproduction steps, measurements and limitations.
+
+See the [security review](SECURITY.md) for trust boundaries, current controls and remaining gaps.

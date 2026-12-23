@@ -1,10 +1,11 @@
-# Backend architecture
+# Application architecture
 
 The API and ingestion worker share a Python package and one PostgreSQL database. The worker can restart independently of HTTP requests. Training remains a separate, interactive hosted GPU workflow.
 
 ```mermaid
 flowchart LR
-  Client -->|JWT| API[FastAPI]
+  Browser -->|HttpOnly cookie| Web[Next.js]
+  Web -->|JWT| API[FastAPI]
   API -->|account, tenant and group checks| DB[(PostgreSQL 17)]
   DB -->|leased upload| Worker[Ingestion worker]
   Worker -->|cleaned passages and status| DB
@@ -19,6 +20,12 @@ flowchart LR
   CPT --> SFT[Colab SFT]
   SFT -->|verified adapter| Model
 ```
+
+## Web workspace
+
+The [Next.js route handler](frontend/app/api/%5B...path%5D/route.ts) forwards an explicit set of methods and paths to loopback FastAPI. It exchanges a login response for an HttpOnly, SameSite Strict session cookie. Writes require the local HTTP origin and a custom header. Logout clears the browser cookie and other open tabs reload on session changes. Tokens remain valid on the server until expiry. This local HTTP setup requires TLS, secure cookies, a trusted deployment origin and revocation controls before hosting.
+
+GET /api/overview uses the same file visibility predicate as the library and scopes conversations to the current account. The UI renders plain text and verified JSON replies. The backend owns calculation, access and evidence checks. Saved history and source links are requested again on open. The browser keeps no local document or chat database.
 
 ## Identity and data access
 
@@ -55,3 +62,9 @@ The [conversation API](backend/app/api/conversations.py) locks the selected conv
 Migration 0004 binds a conversation to an account within its tenant and the turn to that same owner. PostgreSQL row policies apply even to customer admins. A restrictive policy checks current passage visibility before exposing saved turns. The API also rechecks the cleaned text and coordinates, including the shared-library switch. Feedback can update only the rating and reason on the owner's turn. Deletion cascades to the turns. The application retains audit actions separately.
 
 The [follow-up resolver](backend/app/services/followups.py) carries parsed parameters instead of using generated answers as evidence. A new calculation rereads the facility, activity and factor rows. A region-specific fuel lookup can ask the user to explicitly select GLOBAL. The service stores question and answer content in PostgreSQL. Production deployments still need retention controls, encryption, stronger sensitive-data filtering and feedback review.
+
+## Training Studio
+
+[Studio routes](backend/app/api/studio.py) require an active administrator. PostgreSQL row policies enforce live dataset membership. A transaction-scoped advisory lock serializes edits and version allocation per dataset. Stale reviews and queue requests fail on revision mismatch. One bounded JSON draft per dataset keeps this laptop workflow simple. Larger installations should use indexed example rows and paginated run history.
+
+The API can update draft examples and their revision. Separate run records grant updates only for status, events and report metadata. Frozen examples retain provenance and reviewer history locally. The [handoff](docs/training_studio.md) excludes internal reviewer and database identifiers from examples. No training job enters the ingestion worker. The browser downloads local files and imports reports through the same origin. No customer weights enter the serving process.

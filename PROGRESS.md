@@ -40,6 +40,48 @@ The [Stage A run](TRAINING.md) completed 146 updates on Colab. Validation perple
 - A separate four-turn diagnostic used the supplied workbook and example factors in a temporary local database. The assistant retained the facility and month, requested explicit GLOBAL confirmation for diesel and recomputed the next month from current rows. Another tenant received 404. This is a development check, not held-out accuracy. No training ran.
 - Context is limited to the last permitted turn. Long-term conversational reasoning, dashboard metrics, retention policy and reviewed feedback reuse remain open.
 
+## Paired evaluation
+
+Completed the [50-case comparison](docs/evaluation.md) in both closed-book and API conditions. Stage B improved draft labels but lost evidence in one partial reply. Both arms completed 3 of 40 answerable cases using deterministic helpers. Keep publication blocked. All 139 offline integration and unit tests passed.
+
+## Web workspace
+
+Built the [Next.js workspace](frontend/app/page.tsx) for login, dashboard, documents and saved chat. The overview counts permitted file versions and personal conversations. Readers can search and open cleaned text. Admins can upload into permitted groups and track ingestion. Chat includes source links, calculation details, feedback, follow-ups and conversation deletion.
+
+The TypeScript check and production build passed. The full offline suite passed 140 tests with PostgreSQL, MPS, BGE and ESG_TEST_WEB enabled. The [Chrome workflow](frontend/tests/workspace.mjs) used synthetic records and default extractive chat on an isolated database. It checked sign-in, protected cookies, upload, retrieval, persistent feedback, mobile overflow, deletion and a second tenant. This does not measure model accuracy.
+
+## Training Studio
+
+Added [administrator workspaces](docs/training_studio.md) with dataset-scoped test reservations, source-based drafts, pair imports, review, frozen snapshots, bounded handoffs and experimental version registration. Migration 0005 applied locally with no drift. The Next.js production build, TypeScript check and Ruff checks passed. All 146 tests passed with PostgreSQL, Chrome, BGE and MPS enabled. The browser verified a synthetic review, notebook and snapshot downloads and cancellation. The registry tests used synthetic bytes and reports. Notebook 04 passed structural and syntax checks only. No hosted upload, tenant training, real checkpoint recovery or publication occurred.
+
+## Dashboard and document review
+
+Added personal organization-only chat metrics, side-by-side cleaned source comparison and [AI disclosure](AI_USAGE.md). The production build and all 147 tests passed, including the synthetic Chrome workflow and PostgreSQL checks.
+
 ## Next milestone
 
-Run the paired evaluation and prioritize the web interface. Extend policy handling and review retrieval failures. Keep publication gated on the 50-case comparison. The [requirements tracker](docs/requirements.md) covers the remaining training studio, tenant adaptation, registry, web UI, scale, security and submission work. The developer owns staging, commits and pushes.
+Verify a permitted synthetic notebook run and recovery on a free interactive GPU. Add independent evaluation gates and document lifecycle controls. Extend policy handling and review retrieval failures. Keep publication gated on the 50-case comparison. The [requirements tracker](docs/requirements.md) covers the remaining tenant adaptation, publication, analytics, scale, security and submission work. The developer owns staging, commits and pushes.
+
+## Local scaling baseline
+
+The [synthetic load test](SCALING.md) passed 192 measured requests. At four clients, increasing visible passages from 50 to 1,500 raised lexical search p95 from 16.5 to 190.8 ms. Profile retrieval and test indexed search before scaling replicas. End-to-end chat load testing remains open.
+
+## Security review and continuation
+
+[Security review](SECURITY.md) maps web and model risks to controls and open work. The [continuation prompt](HANDOFF.md) prioritizes grounded answer quality. Latest default checks passed 130 tests with 17 optional skips.
+
+## Grounded routing and evidence retention
+
+Implemented policy routing, exact monthly consumption lookup, facility and period changes in saved conversations, earlier prose eligibility checks and retention of both verified excerpts after a rejected draft. [Synthetic regression tests](backend/tests/test_grounding.py) include restricted access, year filtering and recomputation. The default suite passed 149 tests with 18 optional skips. The complete offline suite passed 167 tests including PostgreSQL, Chrome, BGE and MPS. Ruff checks and static checks of four notebooks passed. Both previews and the worker were restored or left running.
+
+In the [paired regression run](docs/evaluation.md#grounded-routing-regression-run-23-december-2026), both arms moved from 3 to 4 complete answers out of 40 and from 10 to 12 exact status matches out of 50. A facility switch was fixed. All four complete answers used deterministic helpers. Each arm returned 22 partial replies and verified 45 source links. No prior correct status or quoted evidence was lost in the final run. Median latency increased. These cases informed development. Independent evaluation, mixed requests and policy applicability remain open. Keep publication blocked. No training or external transfer occurred.
+
+## Direct fact answers and monthly evidence
+
+The [latest paired comparison](docs/evaluation.md#direct-fact-extraction-and-monthly-records-23-december-2026) increased complete replies from 4/40 to 24/40 in both arms. Nine answerable requests remained partial and seven returned not found. All 33 cited replies per arm passed source checks. The gain came from deterministic extraction and record lookups. Stage B p95 increased from 2.201 to 2.795 seconds. The pack informed development, so independent evaluation and review are still required. Keep publication blocked.
+
+Added [synthetic tests](backend/tests/test_facts.py) for fact extraction, ambiguity, unsafe notes, source changes and mixed permissions. Default checks passed 174 tests with 19 optional skips. The complete offline suite passed 193 tests. Ruff and static checks of all four notebooks passed. No training, publication or external data transfer occurred.
+
+## Domain and policy review
+
+The [16-case register](problems_and_ans.md) tracks the issues behind the move from 24 to 39 complete replies per arm. One supplier compliance question remains partial. One privacy control differs from the rubric. [Latest evaluation](docs/evaluation.md#domain-and-policy-regression-run-23-december-2026) matched 48/50 statuses and verified 59 links per arm. The API made zero model calls and closed-book answers were unchanged. Do not report this result as model accuracy. Independent review remains pending. The new local comparison tool rejected a blank 50-pair form. Default tests passed 201 with 19 skips and the full local suite passed 220. No training or publication occurred.
