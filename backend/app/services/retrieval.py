@@ -126,6 +126,11 @@ def fuse(*rankings):
     return sorted(scores, key=scores.get, reverse=True)
 
 
+_FRAMEWORK_RE = re.compile(
+    r"\b(?:GRI|BRSR|CSRD|ESRS|TCFD|ISSB|CDP|SBTi|IPCC|GHG\s+Protocol|ISO\s*\d{4,5})\b", re.I
+)
+
+
 def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
     items = {}
     if tenant:
@@ -135,6 +140,7 @@ def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
     if prose:
         # Apply eligibility before the two-passage prompt limit, including dense hits.
         numbers = set(re.findall(r"\b\d+\b", question))
+        frameworks = {re.sub(r"\s+", " ", m.lower()) for m in _FRAMEWORK_RE.findall(question)}
         items = {
             key: c
             for key, c in items.items()
@@ -144,6 +150,11 @@ def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
             and "<|" not in c.quote
             and not TAG.search(c.quote)
             and numbers <= set(re.findall(r"\b\d+\b", c.quote))
+            and (
+                not frameworks
+                or frameworks
+                <= {re.sub(r"\s+", " ", m.lower()) for m in _FRAMEWORK_RE.findall(c.quote)}
+            )
         }
     return items
 
