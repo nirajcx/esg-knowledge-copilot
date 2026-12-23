@@ -35,6 +35,89 @@ class VerifiedDraft:
     reason: str
     answer: str
     citation_indices: tuple[int, ...] = ()
+    repaired: bool = False
+
+
+def repair_citations(answer: str, sources: list[str]) -> VerifiedDraft:
+    """Safely restore missing inline [Si] tags ONLY for unambiguous exact verbatim spans.
+
+    Never attaches citations using semantic similarity, never accepts paraphrases,
+    and rejects claims that match more than one source ambiguously or drop any
+    number, negation, exception, condition, or obligation. Callers MUST track
+    repaired replies separately from raw accepted model answers.
+    """
+    if not answer or not answer.strip():
+        return VerifiedDraft(False, "empty_claim", "")
+    if not sources:
+        return VerifiedDraft(False, "no_evidence", "")
+
+    raw_claims = _split_claims(answer)
+    if not raw_claims:
+        return VerifiedDraft(False, "empty_claim", "")
+
+    repaired_sentences: list[str] = []
+    used_indices: list[int] = []
+    restored_any = False
+
+    for part in raw_claims:
+        tags = TAG.findall(part)
+        had_tag = bool(tags)
+        claim_body = TAG.sub("", part).strip().strip('"').strip("\u201c\u201d").strip()
+        if not claim_body:
+            return VerifiedDraft(False, "invalid_citation", "")
+        if re.search(r"\[\s*s", claim_body, re.I):
+            return VerifiedDraft(False, "invalid_citation", "")
+        claim_norm = _normalize_span(claim_body)
+        if len(claim_norm) < 12:
+            return VerifiedDraft(False, "unsupported_paraphrase", "")
+
+        hits: list[int] = []
+        cond_blocked = False
+        num_blocked = False
+        for idx, src in enumerate(sources):
+            if not src.strip():
+                continue
+            if set(_NUMBER_RE.findall(claim_body)) - set(_NUMBER_RE.findall(src)):
+                num_blocked = True
+                continue
+            for src_sent in _split_source_sentences(src):
+                src_sent_norm = _normalize_span(src_sent)
+                if claim_norm == src_sent_norm:
+                    hits.append(idx)
+                    break
+                if claim_norm in src_sent_norm:
+                    if not _conditions_preserved(claim_norm, src_sent_norm):
+                        cond_blocked = True
+        hits = list(dict.fromkeys(hits))
+        if not hits:
+            if cond_blocked:
+                return VerifiedDraft(False, "negation_or_condition_change", "")
+            if num_blocked:
+                return VerifiedDraft(False, "numeric_inconsistency", "")
+            return VerifiedDraft(False, "unsupported_paraphrase", "")
+        if len(hits) > 1:
+            return VerifiedDraft(False, "ambiguous_source", "")
+
+        idx = hits[0]
+        if tags and tags != [f"S{idx + 1}"]:
+            return VerifiedDraft(False, "invalid_citation", "")
+        if not had_tag:
+            restored_any = True
+        if idx not in used_indices:
+            used_indices.append(idx)
+        remapped = used_indices.index(idx) + 1
+        ending = "." if not claim_body.endswith((".", "!", "?")) else ""
+        repaired_sentences.append(f"{claim_body}{ending} [S{remapped}]")
+
+    if not repaired_sentences:
+        return VerifiedDraft(False, "empty_claim", "")
+    return VerifiedDraft(
+        True,
+        "repaired_unambiguous_citation" if restored_any else "verified_verbatim_claims",
+        " ".join(repaired_sentences),
+        tuple(used_indices),
+        repaired=restored_any,
+    )
 
 
 def _normalize_span(text: str) -> str:

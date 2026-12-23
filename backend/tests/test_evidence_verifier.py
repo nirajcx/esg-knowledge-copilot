@@ -1,6 +1,6 @@
 """Synthetic positive and negative regression tests for evidence-grounded verification."""
 
-from backend.app.services.evidence import verify_grounded_draft
+from backend.app.services.evidence import repair_citations, verify_grounded_draft
 
 
 def test_accepts_single_and_multi_source_verbatim_claims():
@@ -87,3 +87,42 @@ def test_rejects_empty_and_too_short_claims():
     assert not verify_grounded_draft("[S1]", [src]).accepted
     assert not verify_grounded_draft("Scope 2 [S1]", [src]).accepted
     assert not verify_grounded_draft(f"{src} [S1]", []).accepted
+
+
+def test_repair_citations_unambiguous_and_safe_negatives():
+    s1 = "Purchased electricity is reported annually by the facility."
+    s2 = "Waste manifests must be retained for 5 years."
+
+    # Restores missing inline tag on exact verbatim sentence matching exactly one source.
+    res = repair_citations(f"{s1} {s2}", [s1, s2])
+    assert res.accepted and res.repaired
+    assert res.reason == "repaired_unambiguous_citation"
+    assert res.citation_indices == (0, 1)
+    assert "[S1]" in res.answer and "[S2]" in res.answer
+
+    # Ambiguous claim appearing in BOTH sources MUST be rejected.
+    amb = repair_citations(s1, [s1, s1])
+    assert not amb.accepted and amb.reason == "ambiguous_source"
+
+    # Paraphrase MUST be rejected.
+    para = repair_citations("Sites disclose bought power every year.", [s1, s2])
+    assert not para.accepted and para.reason == "unsupported_paraphrase"
+
+    # Numeric drift MUST be rejected.
+    num = repair_citations("Waste manifests must be retained for 7 years.", [s1, s2])
+    assert not num.accepted and num.reason == "numeric_inconsistency"
+
+    # Stripped condition/exception MUST be rejected.
+    s_exc = "Purchased electricity is reported unless generated onsite for backup."
+    cond = repair_citations("Purchased electricity is reported", [s_exc])
+    assert not cond.accepted and cond.reason == "negation_or_condition_change"
+
+    # Malformed tag MUST be rejected.
+    bad = repair_citations(f"{s1} [s 1]", [s1])
+    assert not bad.accepted and bad.reason == "invalid_citation"
+
+    assert not repair_citations(f"{s1} [S2]", [s1, s2]).accepted
+    assert not repair_citations(f"{s1} [S99]", [s1]).accepted
+    assert not repair_citations(
+        "Sites report annual totals.", ["Sites report annual totals for 2025."]
+    ).accepted

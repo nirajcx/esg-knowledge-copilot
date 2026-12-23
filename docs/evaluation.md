@@ -206,3 +206,14 @@ Added `verify_grounded_draft()` in [evidence.py](../backend/app/services/evidenc
 | 50-case dev regression (`application-20261223T204655845789Z`) | 39/40 answered, 1 partial, 48/50 status, 40/40 links, 0 gen calls | **39/40 answered, 1 partial, 48/50 status, 40/40 links, 0 gen calls** (0.013/0.201 s Base, 0.013/0.213 s Stage B) |
 
 **Honest takeaway.** Per-sentence verification caught that **15 of 18** Stage B drafts omitted citations on non-final sentences and **3 of 18** contained unsupported paraphrases, keeping **adversarial false positives at 0/6** and **unsupported accepted answers at 0/18**. Increasing generated-answer acceptance safely requires training the model to emit per-sentence inline citations and exact verbatim quotes (or an independently validated entailment verifier), **not** loosening the guard. Independent human grades remain pending (`0/100` on 50-case, `0/36` on 18-case).
+
+### Controlled MPS Prompt Experiment & Training Format Root Cause (24 December 2026)
+
+Inspecting `sft_train.jsonl` (`d747c663e6f7dcf0`) confirmed **`1,531 / 1,531` (`100%`) multi-sentence targets had trailing-only citations** (`0` per-sentence inline tags). Across the 18-case Stage B drafts, `43/46` sentences were paraphrases (`1` exact match, `2` numeric mismatches).
+
+| Condition (Stage B, Apple MPS, 18 cases) | Valid Syntax | Raw Accepted | Repaired Exact | Adv. FP | Abstain `not_found` | Median / p95 s |
+|---|---:|---:|---:|---:|---:|---:|
+| Control (SFT-aligned prompt) | **16/18** | 0/18 | 0/18 | 0/6 | 0/6 | **3.373 / 6.043** |
+| Treatment A (extra verbatim/per-sentence instruction) | 12/18 | 0/18 | **1/18** | 0/6 | 0/6 | 4.045 / 6.852 |
+
+Treatment A was **not adopted** into serving prompts because it regressed citation syntax (`-4`) and increased latency (`+0.67 s` median). Safe single-source exact-span `repair_citations()` was added separately in [evidence.py](../backend/app/services/evidence.py) (`repaired=True`), and [sft_v2_plan.md](sft_v2_plan.md) documents the required Colab SFT v2 fixes (**no training started**).
