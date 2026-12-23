@@ -37,7 +37,7 @@ This protects against accidentally omitted filters with a trusted application. A
 
 ## Versioning and processing
 
-The source row acts as a job and an append-only dataset change. Version N adds one file. Only ready files enter retrieval. A failed upload keeps its version for diagnosis. These per-upload records do not yet freeze a reproducible training snapshot.
+The source row acts as a job and an append-only dataset change. Version N adds one file. Only ready files enter retrieval. A failed upload keeps its version for diagnosis. Training Studio separately freezes approved examples into immutable, digest-pinned snapshots with source lineage.
 
 A dataset-scoped advisory lock serializes duplicate detection and version assignment. Unique constraints cover dataset plus digest and dataset plus version. The 12 MiB bound makes storing the bytes and queue state in one transaction practical for a laptop. Separate object storage would require coordinated writes and orphan cleanup. A separate message broker would add a second delivery boundary. At scale, move bytes to private storage, keep immutable checksums and publish work through a transactional outbox.
 
@@ -47,7 +47,7 @@ The [worker](backend/app/workers/ingest.py) uses row locks with SKIP LOCKED, com
 
 The [retriever](backend/app/services/retrieval.py) applies the same tenant and group predicate before BM25 scoring and pgvector cosine search. A pinned [BGE encoder](ml/inference/embeddings.py) runs locally in inference mode. The worker stores 384-dimensional normalized vectors on the RLS-protected passage row. Long inputs are truncated at 512 tokens for embedding only. The full cleaned text stays available. Existing rows can be backfilled per tenant. The small local dataset uses exact vector scans so no approximate nearest-neighbor index is required.
 
-The server combines up to eight candidates per ranking using reciprocal rank fusion with a constant of 60. A cosine distance ceiling of 0.35 is a provisional heuristic. Policy questions narrow candidates by activity terms. The best two records go to the next step. A missing encoder falls back to BM25. The optional shared library uses lexical ranking over the pinned training partition, indexed separately from tenant storage. No model requests or tenant embeddings leave the machine. The API still rebuilds the lexical index per request.
+The server combines up to eight candidates per ranking using reciprocal rank fusion with a constant of 60. A cosine distance ceiling of 0.35 is a provisional heuristic. Policy questions narrow candidates by activity terms. The best two records go to the next step. A missing encoder falls back to BM25. The optional shared library fuses lexical ranking with an offline, checksum-verified BGE float32 index (`shared_bge_small_v15.f32`) over the pinned training partition, indexed separately from tenant storage. No model requests or tenant embeddings leave the machine. The API still rebuilds the lexical index per request.
 
 [Calculation requests](backend/app/services/calculations.py) take a separate path through structured rows with exact dimensions. Activity and factor records carry their own citations. Decimal products and sums stay unrounded until final display. Missing or conflicting records stop the computation. The [chat route](backend/app/api/chat.py) accepts a small English question grammar and supports a structured calculator alongside it.
 

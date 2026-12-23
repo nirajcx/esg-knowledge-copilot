@@ -4,7 +4,7 @@ OpenAI Codex assisted with the ESG Copilot implementation, including backend ser
 
 ## Evidence and limits
 
-- [Training records](TRAINING.md) distinguish measured hosted runs from proposed work. The tenant notebook has had static checks only.
+- [Training records](TRAINING.md) distinguish measured hosted runs (including the synthetic Colab T4 tenant checkpoint-resume trial) from proposed production work.
 - [Evaluation](docs/evaluation.md) separates model-only answers from retrieval, application controls and arithmetic. The qualitative judgments were AI-assisted and need independent human review. Passing application tests does not establish factual accuracy.
 - [Training Studio](docs/training_studio.md) generates draft examples using templates and source excerpts. An administrator must verify permission, provenance, relevance and answer support before approval.
 - Private source files, evaluation cases, local credentials and weights belong outside Git. The documented default login is for a loopback demo only.

@@ -60,6 +60,8 @@ The [builder](ml/data_preparation/cpt.py) produces `data/training/521d39b01a6bc1
 
 The merge preserves parent partitions and prioritizes validation passages when text repeats. It keeps contiguous prose from expansion records and limits EU training words to twice the non-EU total. EU text still contributes 71,795 of 107,700 whitespace-separated training words. Validation is not reweighted. The counts are independent of the Qwen tokenizer. Source page fields identify the original passage's starting page. Automated overlap checks cannot exclude semantic paraphrases. Historical regulatory material requires current source checks for live answers. The 50 evaluation cases and all SFT records remain outside this pack.
 
+An optional offline semantic index (`shared_bge_small_v15.f32`, `1,165 × 384` float32, `1,789,440` bytes, SHA-256 `2ad7cbda82068f6e1bf8602eaf215f23d54592acbfc3925c2a9aec334d1e7fa7`) is built from this immutable training partition only by `uv run --offline --locked --group inference python -m scripts.build_shared_index`. It stays outside Git beside the archive and is verified against both the CPT digest and pinned BGE revision/checksum on load.
+
 ## Internal supervised dataset
 
 Build with `uv run --locked python -m ml.data_preparation.sft` after restoring the two original parent ZIPs, original UK source cache, private starter CSV, internal CPT archive and the verified Stage A adapter ZIP. The [builder](ml/data_preparation/sft.py) pins the inputs and rechecks the workbook values, units, source locations, extraction answers and original cross-document bridges. It checks normalized prompts against the 50 reserved questions and rejects shared source locations or normalized 20-word evidence sequences across splits.
