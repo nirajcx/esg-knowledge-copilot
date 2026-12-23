@@ -14,18 +14,28 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.app.core.config import OwnerSettings
-from backend.app.db.models import SourceFile, TrainingRun
+from backend.app.db.models import ActiveRelease, SourceFile, TrainingRun
 from backend.app.services import adapter_store
 
 
 def plan_cleanup(db: Session, *, store_root: str | None = None) -> dict:
     """Identify retired/cancelled runs with stored local adapter files eligible for purge."""
+    protected_ids: set = set()
+    for rel in db.scalars(select(ActiveRelease)).all():
+        if rel.run_id:
+            protected_ids.add(rel.run_id)
+        if rel.previous_run_id:
+            protected_ids.add(rel.previous_run_id)
     runs = db.scalars(
         select(TrainingRun).where(TrainingRun.status.in_(("retired", "cancelled")))
     ).all()
     deleted_sources = db.scalars(select(SourceFile.id).where(SourceFile.status == "deleted")).all()
     eligible = []
+    skipped_protected = 0
     for run in runs:
+        if run.id in protected_ids:
+            skipped_protected += 1
+            continue
         sha = run.report.get("adapter_sha256") if run.report else None
         if adapter_store.adapter_available(
             tenant_id=run.tenant_id,
@@ -47,6 +57,8 @@ def plan_cleanup(db: Session, *, store_root: str | None = None) -> dict:
     return {
         "timestamp": datetime.now(UTC).isoformat(),
         "deleted_sources_count": len(deleted_sources),
+        "protected_active_refs": len(protected_ids),
+        "skipped_protected_count": skipped_protected,
         "eligible_run_artifacts": eligible,
     }
 

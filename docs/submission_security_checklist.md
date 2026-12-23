@@ -19,7 +19,7 @@
 ## 3. Artifact Storage & Retention / Purge
 - [x] Tenant LoRA adapters stored outside Git and `frontend/public` in `data/tenant_adapters/<tenant>/<dataset>/<run>/<sha256>/` with `0700`/`0600` permissions, atomic temp-dir write + `fsync` + `os.replace`, symlink/traversal rejection, strict `adapter_config.json` and safetensors envelope validation, and SHA-256 verification on both store and load.
 - [x] Soft deletion (`DELETE /api/files/{id}`) immediately hides passages via RLS, auto-retires dependent candidate/published runs, auto-cancels queued/exported runs, unlinks `active_releases`, rejects dependent drafts, and evicts cached adapters from memory.
-- [x] Added dry-run-by-default [retention_purge.py](../scripts/retention_purge.py) identifying eligible retired/cancelled local adapter artifacts for cleanup without deleting anything unless `--execute` is explicitly supplied.
+- [x] Added dry-run-by-default [retention_purge.py](../scripts/retention_purge.py) identifying eligible retired/cancelled local adapter artifacts for cleanup without deleting anything unless `--execute` is explicitly supplied, and unconditionally excluding any `run_id` / `previous_run_id` referenced by `ActiveRelease`.
 - [ ] **Production gap:** Physical object-storage blob purge / crypto-shredding of soft-deleted `source_files.content` and backup retention schedules.
 
 ## 4. Dependency & Lockfile Verification
