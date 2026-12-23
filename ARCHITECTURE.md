@@ -1,0 +1,49 @@
+# Backend architecture
+
+The API and ingestion worker share a Python package and one PostgreSQL database. The worker can restart independently of HTTP requests. Training remains a separate, interactive hosted GPU workflow.
+
+```mermaid
+flowchart LR
+  Client -->|JWT| API[FastAPI]
+  API -->|account, tenant and group checks| DB[(PostgreSQL 17)]
+  DB -->|leased upload| Worker[Ingestion worker]
+  Worker -->|cleaned passages and status| DB
+  DB -->|permitted passages| Search[BM25 and BGE cosine rank fusion]
+  DB -->|permitted rows| Calc[Decimal calculator]
+  Calc --> Checks
+  Search --> API
+  Search -->|optional preview| Model[Offline Qwen + SFT]
+  Model --> Checks[Evidence checks]
+  Checks -->|checked responses| API
+  Domain[Approved shared corpus] --> CPT[Colab CPT]
+  CPT --> SFT[Colab SFT]
+  SFT -->|verified adapter| Model
+```
+
+## Identity and data access
+
+The [API](backend/app/main.py) uses synchronous SQLAlchemy sessions and psycopg. A request gets one transaction with pooled connections. Argon2 verifies the password. The signed token carries the account UUID, audience, issuer and lifetime. Roles and group membership are reloaded on each request. Neither a client tenant header nor a model citation grants access.
+
+[Models](backend/app/db/models.py) link organizations to accounts and datasets. Each dataset has one group. Finance membership is a separate flag from the admin role. Composite foreign keys keep uploader, dataset, file and passage in one tenant. The [migrations](backend/alembic/versions) enforce database row policies in addition to explicit API predicates. Transaction-local identity expires on commit or rollback. The API role cannot read original file bytes, change account permissions or modify audit history. The worker has cross-tenant processing access and cannot query account hashes. The owner is reserved for setup and tests.
+
+This protects against accidentally omitted filters with a trusted application. A compromised process able to set arbitrary database session variables is outside that guarantee. Local roles share one machine and environment file. Separate secrets, isolated workers and restricted database connectivity are required in deployment.
+
+## Versioning and processing
+
+The source row acts as a job and an append-only dataset change. Version N adds one file. Only ready files enter retrieval. A failed upload keeps its version for diagnosis. These per-upload records do not yet freeze a reproducible training snapshot.
+
+A dataset-scoped advisory lock serializes duplicate detection and version assignment. Unique constraints cover dataset plus digest and dataset plus version. The 12 MiB bound makes storing the bytes and queue state in one transaction practical for a laptop. Separate object storage would require coordinated writes and orphan cleanup. A separate message broker would add a second delivery boundary. At scale, move bytes to private storage, keep immutable checksums and publish work through a transactional outbox.
+
+The [worker](backend/app/workers/ingest.py) uses row locks with SKIP LOCKED, commits a five-minute lease and parses in a private temporary directory outside the transaction. It checks the digest, group and source type before writing. A stale attempt cannot publish over a newer lease. A parser rejection is terminal. Unexpected processing errors retry with backoff up to three attempts. Failed rows serve as the local dead-letter list. Passages, final status and the worker audit event commit together. Request IDs link uploads to worker actions.
+
+## Retrieval and inference
+
+The [retriever](backend/app/services/retrieval.py) applies the same tenant and group predicate before BM25 scoring and pgvector cosine search. A pinned [BGE encoder](ml/inference/embeddings.py) runs locally in inference mode. The worker stores 384-dimensional normalized vectors on the RLS-protected passage row. Long inputs are truncated at 512 tokens for embedding only. The full cleaned text stays available. Existing rows can be backfilled per tenant. The small local dataset uses exact vector scans so no approximate nearest-neighbor index is required.
+
+The server combines up to eight candidates per ranking using reciprocal rank fusion with a constant of 60. A cosine distance ceiling of 0.35 is a provisional heuristic. Policy questions narrow candidates by activity terms. The best two records go to the next step. A missing encoder falls back to BM25. The optional shared library uses lexical ranking over the pinned training partition, indexed separately from tenant storage. No model requests or tenant embeddings leave the machine. The API still rebuilds the lexical index per request.
+
+[Calculation requests](backend/app/services/calculations.py) take a separate path through structured rows with exact dimensions. Activity and factor records carry their own citations. Decimal products and sums stay unrounded until final display. Missing or conflicting records stop the computation. The [chat route](backend/app/api/chat.py) accepts a small English question grammar and supports a structured calculator alongside it.
+
+For prose, the verified Stage B adapter runs on the pinned base. Stage B already incorporates Stage A. Evidence labels and literal numbers are checked, and the model can select a verbatim passage. Unverified wording is withheld. The fallback returns source excerpts labeled partial. Before output, a fresh query verifies permission, quote and locator equality. The optional SSE route emits tokens only after these checks. The cleaned viewer is not a pixel-exact original. Relevance, complete claim coverage, policy applicability and a publication gate remain open. See [examples and limitations](docs/grounded_chat.md).
+
+The API generates request IDs, disables response caching and applies per-process, fixed-minute limits of 30 login attempts per client address, 120 requests per user, 600 per tenant and 10 previews per user. Counters reset on restart. Shared rate enforcement, distributed tracing, hardened upload isolation, complete audit coverage and production capacity tests remain open.
