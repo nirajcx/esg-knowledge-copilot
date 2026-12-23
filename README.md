@@ -93,7 +93,7 @@ See the [security review](SECURITY.md) for trust boundaries, current controls an
 
 **Mocked.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer and persists verified adapter weights in the local immutable store (`data/tenant_adapters/`). When inference is enabled and the artifact verifies, `serving_mode` reports `lora_on_demand` / `tenant_adapter`; otherwise it reports `registry_only_extractive` or `fallback_extractive` with `fallback_reason`. Only accepted generated text receives a generator `model_version`.
 
-**Missing.** Independent human grading on the blinded forms, [hosted multi-tenant capacity validation](SCALING.md), durable recovery of interrupted comparisons and physical data purge remain open.
+**Missing.** Independent human grading on the blinded forms, [hosted multi-tenant capacity validation](SCALING.md), unattended restart recovery and structured evaluation labels and physical data purge remain open.
 
 ### Release API examples
 

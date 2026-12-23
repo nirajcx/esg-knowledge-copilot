@@ -1,0 +1,45 @@
+# Artifact Delivery Manifest (Non-Confidential Metadata)
+
+**Date:** 24 December 2026
+**Rule:** Contains metadata and SHA-256 digests only. No raw artifacts, private questions, credentials, customer data, or personal filesystem paths are included. Do **not** upload or distribute privately held materials without explicit authorization.
+
+## 1. Pinned Base & Embedding Models
+
+| Model | Identifier | Pinned Revision | License |
+|---|---|---|---|
+| Generator base | `Qwen/Qwen2.5-1.5B-Instruct` | `989aa7980e4cf806f80c7fef2b1adb7bc71aa306` | Apache 2.0 |
+| Embedding encoder | `BAAI/bge-small-en-v1.5` | See `ml/inference/embeddings.py` | MIT |
+
+## 2. Verified Training Datasets & Semantic Index
+
+| Artifact (relative path outside Git) | Size (bytes) | SHA-256 (verified 24 Dec 2026) | Status |
+|---|---:|---|---|
+| `data/training/521d39b01a6bc145/esg_cpt.zip` | 305,766 | `294587371a7d1a308dfaf8859052df9b884a43bf7a749edb8e6cfa736cdfe8ae` | Verified |
+| `data/training/521d39b01a6bc145/shared_bge_small_v15.f32` | 1,789,440 | `2ad7cbda82068f6e1bf8602eaf215f23d54592acbfc3925c2a9aec334d1e7fa7` | Verified (float32, zero pickle) |
+| `data/training/d747c663e6f7dcf0/esg_sft.zip` | 4,333,071 | `e2ebef6e9392e3a7199f58cd8aa50d73e6ebf8f0100b9a66d57d4af594dac872` | Verified |
+
+## 3. Verified Model Adapters & Checkpoints
+
+| Artifact | Size (bytes) | SHA-256 (verified 24 Dec 2026) | Availability |
+|---|---:|---|---|
+| Smoke ZIP (`esg-smoke-20261222-182331.zip`) | 4,025,927 | `3926f32122e87b6515bc11332878da35307ca5cf62af5deae108ed4b2648eb45` | Local ignored `data/artifacts/smoke/` |
+| Stage A CPT ZIP (`esg-cpt-20261222-192632.zip`) | 4,135,535 | `b5bfc266adfaae7f89220add63d4905ca4915b04d61a4beee91aef934117d293` | Local ignored `data/artifacts/cpt/` |
+| Stage A CPT `adapter_model.safetensors` | 4,372,840 | `41a37417ee3d89e543c2ea923ae329f8d63da49de64dec00de85ead53d921a4c` | Local ignored `data/artifacts/cpt/` |
+| Stage A CPT `resume.pt` | 13,217,907 | `073d37b9ddb1b504a45d9ee58ba87c821c22dfe328cb10d7d1c0cbd6083a5676` | Digest verified only (not deserialized on Mac) |
+| Stage B SFT ZIP (`esg-sft-20261222-200057.zip`) | 4,139,322 | `352d25f618f3a52eba5154aab4fad030067e044d3c3da8529b0626c8fbb3a758` | Local ignored `data/artifacts/sft/` |
+| Stage B SFT `adapter_model.safetensors` | 4,372,840 | `a5582a9702d732126ce4b7735a21214ded88dbf94ec0e7316763d146436a2410` | Local ignored `data/artifacts/sft/` |
+| Stage B SFT `resume.pt` | — | `f079de0107f19790d8e579c5b805fc12af08eddb5ff76c209ed06c4314a2fa4e` (Colab log) | Not available locally |
+| Synthetic tenant T4 `adapter_model.safetensors` (`068f71ec...`) | 4,372,840 | `4284d21c62aa4d6fc663ae92c041265ed62137c9862d3a4265bcd9942143d800` | Verified outside Git; tested via 3-way Apple MPS |
+| Synthetic tenant T4 `adapter_config.json` (`068f71ec...`) | 978 | `a9b1c0f1a6a80b5197c1b836d11e1097b2f872a24869c023f8a2d9423ebb49ad` | Verified outside Git |
+| Synthetic tenant T4 step-10 `resume.pt` | 13,210,047 | `94298a3384b3acf0f24716b09af26434f22f9c0c10ba5cd1ba569a1e31fdaeab` | Verified in [TRAINING.md](../TRAINING.md) |
+
+## 4. Evaluation Result Artifacts (Ignored / Outside Git)
+
+- 50-case paired development runs under `data/evaluation/` (`closed-20261223T160342990230Z`, `application-20261223T160703651638Z`, `application-20261223T174119769087Z`, `application-20261223T204655845789Z`). Human grades: **pending (`0/100`)**.
+- 18-case shared-generator regression runs stored privately outside Git (`challenge-20261223`, `challenge-20261223-bge`). Human grades: **pending (`0/36`)**.
+
+## 5. Reproduction & Licensing Constraints
+
+- Verify third-party publisher redistribution terms before sharing any source PDFs/XLSXs from [KNOWLEDGE_BASE.md](../KNOWLEDGE_BASE.md).
+- Reproduce local setup with `make backend` and `npm --prefix frontend run dev`. Verify digests with `shasum -a 256 <file>`.
+- Deliver permitted private archives only through an approved private channel designated by the hiring team.

@@ -41,3 +41,7 @@ Executed `uv run --locked python -m load_testing.benchmark` on a disposable loop
 - `overview` (1,500 rows, 4 clients): `81.97 QPS`, median `47.4 ms`, p95 `56.4 ms`.
 - `search` (1,500 rows, 4 clients): `30.19 QPS`, median `128.5 ms`, p95 `148.5 ms`.
 - **Bottleneck:** Lexical index rebuilt per request. Production targets in [SCALING.md](../SCALING.md) (1,000 tenants, 50,000 users, 1M docs, 1M QPD, 200 peak QPS, 99.9% uptime) require moving indexing to ingestion, horizontal stateless replicas, and batched GPU serving.
+
+### Follow-up verification
+
+The offline npm audit returned zero findings without verified current advisory coverage. The local environment lacked pip-audit. Run approved live dependency scans before claiming coverage. The retention dry run reported zero eligible artifacts and zero removals.

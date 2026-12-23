@@ -12,13 +12,13 @@
 | 2.2 Rule 2 — Code does math | Complete | `calculations.py` uses exact `Decimal` arithmetic with row provenance and missing-vs-zero distinction. |
 | 2.2 Rule 3 & 2.3 — Scale (15%) | Partial | `load_testing.benchmark` passed `192/192` (`0` failures; search p95 `148.5 ms` at 1,500 rows / 4 clients). Moving lexical indexing to ingestion & sustained HTTP/GPU traffic tests remain open. |
 | 2.2 Rule 4 & 2.4 — Security (10%) | Partial | RLS, composite tenant FKs, live role reloads, `0700`/`0600` SHA-256 adapter store, single-lock switching, prompt-injection/PII filters (`13/13` direct, `5/5` indirect, `4/4` PII), random demo passwords (`token_urlsafe(20)`), dry-run `retention_purge.py`. Production gaps: TLS/OIDC/MFA, token revocation, CI CVE scan, physical blob purge/crypto-shredding. |
-| 3.3 & 3.4 C — Training pipeline (15%) | Complete (synthetic GPU) | Smoke (`24`), Stage A CPT (`146`, ppl `13.3984 → 12.3660`), Stage B SFT (`260`, answer loss `1.3815 → 0.5661`), synthetic Colab T4 tenant run `068f71ec...` + step-10 restart recovery (`step 10 → 11–12`). Billing = free / unmeasured. |
-| 3.4 A & B — Data & examples (15%) | Complete | PDF/DOCX/XLSX/CSV/TXT/MD ingestion, dedup, cleaning/masking, reserved test questions, Studio review, immutable snapshots. |
-| 3.4 D & 3.10 — Testing & honesty (15%) | External verification required | 50-case dev regression (`39/40` ans, `48/50` status, `0` gen calls) + 18-case regression (`18/18` gen calls, `16/18` Stage B syntax, `0/6` adv. false pos., `0/18` unsupported accepted). Independent human grades (`0/100`, `0/36`) remain blank. |
+| 3.3 & 3.4 C — Training pipeline (15%) | Partial (interactive handoff) | Smoke (`24`), Stage A CPT (`146`, ppl `13.3984 → 12.3660`), Stage B SFT (`260`, answer loss `1.3815 → 0.5661`), synthetic Colab T4 tenant run `068f71ec...` + step-10 restart recovery (`step 10 → 11–12`). Billing = free / unmeasured. |
+| 3.4 A & B — Data & examples (15%) | Partial | PDF/DOCX/XLSX/CSV/TXT/MD ingestion, dedup, cleaning/masking, reserved test questions, Studio review, immutable snapshots. |
+| 3.4 D & 3.10 — Testing & honesty (15%) | Partial | 50-case dev regression (`39/40` ans, `48/50` status, `0` gen calls) + 18-case regression (`18/18` gen calls, `16/18` Stage B syntax, `0/6` adv. false pos., `0/18` unsupported accepted). Independent human grades (`0/100`, `0/36`) remain blank. |
 | 3.4 E — Model registry & serving (10%) | Complete | `AdapterManager` serves real tenant LoRA weights on shared Qwen 1.5B base on MPS; `auto_eval.py`, `enforce_baseline=True`, `override_kind`, `self_reported_import` label, atomic rollback, eviction on rollback/retire/delete. |
 | 3.4 F — Chat assistant (15%) | Complete | Separate **Sources** & **Model** selectors, `GET /api/models`, SSE/JSON, follow-ups, feedback, honest `serving_mode`/`fallback_reason`, expandable **Answer trace**. |
 | 3.4 G — Dashboard | Partial | Personal RLS-scoped stats (`questions_today`, per-status breakdown, `generator_calls`, `avg`/`p95` latency, feedback, `published_models`, illustrative `$0.41/1k` unbilled cost). Platform-wide multi-tenant GPU telemetry requires hosted infra. |
-| 2.5 & Appendix D — Docs (5%) | Complete (human review pending) | `README`, `ARCHITECTURE`, `SCALING`, `SECURITY`, `KNOWLEDGE_BASE`, `TRAINING`, `AI_USAGE`, `assignment_compliance_matrix`, `final_project_report`, `interview_preparation` (65 Q&As), `demo_walkthrough`, `submission_checklist`. |
+| 2.5 & Appendix D — Docs (5%) | Complete (human review pending) | `README`, `ARCHITECTURE`, `SCALING`, `SECURITY`, `KNOWLEDGE_BASE`, `TRAINING`, `AI_USAGE`, `assignment_compliance_matrix`, `final_project_report`, `interview_preparation` (82 Q&As), `demo_walkthrough`, `submission_checklist`. |
 
 ## 2. Critical Unresolved Defects Caught & Fixed
 
@@ -31,7 +31,7 @@
 
 1. **Per-sentence citation training (SFT v2):** `15/18` Stage B drafts on the 18-case regression benchmark omitted inline citations on non-final sentences.
 2. **Independent human grading:** Complete the blinded forms (`0/100` on 50-case, `0/36` on 18-case) and create a fresh untouched holdout.
-3. **Background evaluation runner.** Local execution is implemented. Durable scheduling and recovery across restarts remain open.
+3. **Background evaluation runner.** Local execution is implemented. Leases and manual recovery are supported. Unattended scheduling remains open.
 4. **Browser follow-up.** Verify a real tenant reply in the Answer trace panel. The synthetic browser workflow exercises model selection.
 5. **Production scale:** Move lexical indexing to ingestion, add Redis rate limits, TLS/OIDC/MFA, CI CVE/SBOM scanning, antivirus/sandboxed parsers, batched GPU serving, and physical blob purge/crypto-shredding.
 
@@ -40,10 +40,10 @@
 | Check | Result |
 |---|---|
 | `uv run --locked ruff check .` | Passed |
-| `uv run --locked ruff format --check .` | Passed (`138 files already formatted`) |
-| `uv run --locked pytest -q` | **`228 passed, 23 skipped in 2.40s`** |
-| `ESG_TEST_BGE=1 ESG_TEST_POSTGRES=1 ESG_TEST_MPS=1` (full offline suite) | `249 passed, 1 failed (test_local_preview), 1 skipped (test_web)` in `105.87s`; **`test_local_preview` fixed → `1 passed in 9.02s`** |
-| `uv run --locked alembic current` | **`0007 (head)`** |
+| `uv run --locked ruff format --check .` | Passed (`144 files already formatted`) |
+| `uv run --locked pytest -q` | **`230 passed, 24 skipped in 1.97s`** |
+| `ESG_TEST_BGE=1 ESG_TEST_POSTGRES=1 ESG_TEST_MPS=1` (full offline suite) | **`253 passed, 1 skipped (test_web, ports 3000/8000 busy) in 79.07s`** |
+| `uv run --locked alembic current` | **`0008 (head)`** |
 | `uv run --locked alembic check` | **`No new upgrade operations detected.`** |
 | `npm --prefix frontend run check && npm --prefix frontend run build` | Passed (Next.js 16.4.6 production build clean) |
 | Static notebook checks (all 4 `.ipynb`) | **4/4 OK** (`non_empty_outputs=0`, valid AST, `RUN_TRAINING = False` in `04`) |
@@ -72,7 +72,7 @@ Loopback development build only. No compliance certification or external penetra
 | Chat with sources | 15% | Strong (RAG + Decimal math + model selector + per-sentence verifier + trace) |
 | Scale | 15% | Good laptop baseline + detailed capacity plan; search indexing still per-query |
 | Security | 10% | Good local controls (RLS, OWASP Web/API/LLM, SHA-256 adapter store); prod gaps documented |
-| Docs and explanation | 5% | Very strong (complete traceable suite + 65 Q&As + demo script) |
+| Docs and explanation | 5% | Very strong (complete traceable suite + 82 Q&As + demo script) |
 
 ## 8. Actions Requiring Developer
 
@@ -90,3 +90,14 @@ Loopback development build only. No compliance certification or external penetra
 ## 10. Local follow-up
 
 The offline suite passed 250 tests with one skip. The separate Chrome run passed in 70.07 seconds, including synthetic publication, rollback, model selection, mobile layout and deletion. The grading endpoint now rejects queued placeholders with HTTP 409. No new training or human grades were produced.
+
+## Acceptance limits observed on 24 December
+
+- **3.4 B and C.** Test questions are reserved manually. Automatic splitting, a hosted GPU queue, tenant quota enforcement and measured pre-run duration estimates are incomplete. The hosted synthetic recovery trial demonstrates the manual handoff.
+- **3.4 D and 3.10.** The model comparison runs against normalized questions with an expected status of `answered`. The twelve category names are a taxonomy only. The separate application regression harness covers additional paths. A unified labeled runner and independent grades remain open.
+- **3.4 F and G.** Model selection and cited answers work locally. The 18-case regression recorded zero accepted raw generated answers. The dashboard reports personal metrics and illustrative cost. Organization-wide daily reporting and billed cost remain open.
+- **2.4 and 2.5.** A current vulnerability advisory scan and approved private delivery of training data and weights are outstanding.
+
+## Latest verification, 24 December 2026
+
+Full offline PostgreSQL, BGE, MPS and Chrome suite passed 254 tests in 240.68 seconds. Default pytest passed 230 with 24 skipped. The 15 targeted evaluation and release tests also passed. No new model training or benchmark grading was conducted. Earlier counts describe earlier revisions.

@@ -462,6 +462,38 @@ Live registry labels could outlast group access in history. New turns omit them 
 
 **Verification.** `uv lock --check --offline` (72 packages); `ruff check` + `format` (133 files); default pytest **228 passed, 23 skipped in 1.97s**; `retention_purge` dry-run (`deleted_sources_count: 0`, `eligible_run_artifacts: []`); `alembic 0007 (head)` zero drift; `load_testing.benchmark` **192/192 passed, 0 failures** (`search` 1,500 rows / 4 clients: `30.19 QPS`, median `128.5 ms`, p95 `148.5 ms`).
 
+## 22. SFT citation-format forensics, controlled MPS prompt test and safe repair on 24 December 2026
+
+**Root cause found in training data.** Inspecting `data/training/d747c663e6f7dcf0/esg_sft.zip` (`sft_train.jsonl`) proved **100% misalignment** with per-sentence verification: **`1,531 / 1,531` multi-sentence training examples had partial/trailing-only citations** (`0 / 1,531` had inline tags on every sentence). Across the frozen 18-case Stage B drafts, `43/46` generated sentences were non-verbatim paraphrases (`1` exact sentence match, `2` numeric mismatches).
+
+**Controlled real offline MPS experiment (no training).**
+- **Control (SFT-aligned prompt):** `16/18` valid syntax, `0/18` raw accepted, `0/18` repaired (`numeric_inconsistency: 3`, `unsupported_paraphrase: 15`), `0/6` adv. false pos., `3.373 / 6.043 s` median/p95.
+- **Treatment A (extra verbatim + per-sentence instruction in user turn):** `12/18` valid syntax (`-4` regression), `0/18` raw accepted, **`1/18` exact-span repaired** (`0/6` adv. false pos.), `0/6` abstained, `4.045 / 6.852 s` median/p95 (`+0.67 s` slower).
+- **Decision:** Rejected Treatment A from serving prompts. Added `repair_citations()` in [evidence.py](../backend/app/services/evidence.py) (unambiguous single-source exact-span only, tracked separately via `repaired=True`) + synthetic tests in [test_evidence_verifier.py](../backend/tests/test_evidence_verifier.py), and documented the next authorized Colab run in [sft_v2_plan.md](sft_v2_plan.md).
+
+**Verification.** `uv run --locked ruff check .` and `format --check .` passed (142 files); default pytest **229 passed, 23 skipped in 2.92s**. No training executed.
+
+**Interview takeaway.** “Before changing prompts blindly, inspect the training targets: 1,531 of 1,531 multi-sentence SFT examples taught trailing-only citations, which is why prompt tweaks regressed syntax from 16/18 to 12/18 and real SFT v2 training is genuinely required.”
+
+## 23. Durable short-transaction evaluation runner on 24 December 2026
+
+**Observed limitation in `9032b1d`.** `run_comparison()` held a single PostgreSQL transaction open across the entire GPU inference loop, lacked cancellation, heartbeat/lease recovery, per-case progress, bounded retries, and `evaluation_mode` separation.
+
+**Decision.**
+- Split [eval_runner.py](../backend/app/services/eval_runner.py) into 3 short RLS-scoped transactions (`_claim` with 5-minute lease + input snapshot → GPU inference outside any DB connection with per-case `_heartbeat` & cancel check → advisory-locked `_commit` revalidating actor, active release, artifacts, lineage & quotes).
+- Added `EVAL_CATEGORIES` (all 12 assignment categories), `MAX_EVAL_ATTEMPTS=3`, and `evaluation_mode="model_only_controlled"` in [auto_eval.py](../backend/app/services/auto_eval.py).
+- Added `POST .../evaluations/{eval_id}/cancel` in [studio.py](../backend/app/api/studio.py) + proxy allowlist, blocked incomplete `auto_local` jobs in `verify_publish_gate()` ([releases.py](../backend/app/services/releases.py)), and surfaced `job_state`, `done/total` progress, attempts, **Retry**, and **Cancel** controls in [studio.tsx](../frontend/app/studio.tsx).
+
+**Verification.** `ruff check` + `format` passed (143 files); default pytest **230 passed, 24 skipped in 2.54s**; Postgres (`test_durable_eval`, `test_auto_eval_gates`, `test_releases`) **15 passed in 14.83s**; `alembic 0008 (head)` zero drift; `frontend run check && build` passed.
+
+## 24. Final defensive security, cleanliness and active-model purge guard on 24 December 2026
+
+**Hardening.** Updated [retention_purge.py](../scripts/retention_purge.py) to unconditionally exclude any `ActiveRelease.run_id` or `ActiveRelease.previous_run_id` from cleanup eligibility (`protected_active_refs`, `skipped_protected_count`), protecting both active and rollback targets even against unexpected state drift.
+
+**Cleanliness & dependency status.** Tracked scan found **0** secrets/private keys/tokens, **0** hardcoded passwords, **0** `/Users/` paths, and **0** tracked model weights/pickle/`.env` files. `uv lock --check --offline` passed (`72 packages`). Live CVE advisory scans (`pip-audit`, `npm audit`) were **not claimed** due to offline execution / missing `pip-audit` binary.
+
+**Verification.** `ruff check` + `format` (144 files); default pytest **230 passed, 24 skipped in 1.97s**; `alembic 0008 (head)` zero drift; `retention_purge` dry-run clean. No training, no deletions, no Git operations.
+
 ## 24 December 2026 integration review
 
 Studio exposed queued comparison placeholders as gradeable answers. The API now rejects grades until execution completes and the browser excludes unexecuted jobs from grading. Imported results remain self-reported. Automatic job creation does not run inference.
@@ -475,3 +507,11 @@ The browser release fixture now supplies the prior published ID. The model selec
 **Implementation.** The post-registration task uses a fresh API transaction with actor-scoped RLS. It claims one evaluation using a row lock, retrieves candidate-dataset prose once per question, runs the unadapted model and verified adapters, then rechecks release lineage and evidence under the Studio lock. Migration 0008 grants update access to the three output columns. Failures roll back measurement writes and leave a retryable job. A/B responses stay blinded until grading. Base is the first baseline and later a diagnostic arm.
 
 **Verification boundary.** The integration fixture exercises identical prompts, role checks, retry after failure, duplicate prevention, grading and optional real Apple MPS inference with synthetic weights. The smoke check demonstrates execution only. No human grades or domain accuracy results are implied. The runner uses normalized answerable questions, expects prose evidence and needs manual retry after process interruption. See [Studio](training_studio.md#run-automatic-comparisons-locally).
+
+## 24 December release and recovery review
+
+The grading summary dropped the execution flag required by the new publication check. Preserve it across grading and test the gate on a completed local comparison. A lease alone could also let a stale worker renew or overwrite a replacement attempt. Heartbeat, failure and commit paths now verify attempt ownership and expiry. Cancellation preserves the old record and allows a new request. Studio polls the runs view and exposes expired work for retry.
+
+The offline citation repair experiment could silently replace an incorrect existing source number or accept a sentence fragment without a qualifier. It now requires an unambiguous complete sentence and rejects conflicting tags. No live generation policy changed.
+
+**Verification.** Full offline suite including Chrome passed 254 in 240.68 seconds. The default suite passed 230 with 24 skipped. Targeted evaluation and release checks passed 15. The retention dry run removed nothing. Human support judgments and live dependency advisory checks remain outstanding.

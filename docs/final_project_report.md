@@ -207,3 +207,9 @@ uv run --locked python -m load_testing.benchmark       # 192/192 synthetic load 
 ## 30. AI Assistance Disclosure
 
 See [AI_USAGE.md](../AI_USAGE.md) for full disclosure of AI coding assistance and pending human sign-off checklist.
+
+## Integration review addendum
+
+The local comparison runner releases its database connection during model generation. A five-minute lease and an attempt number prevent a replaced worker from changing the new result. The UI polls for progress. An administrator must retry an interrupted comparison. The three-attempt limit applies per job. Automatic evaluation currently expects answerable prose questions. The separate 50-case application benchmark covers routing and calculations.
+
+The [citation experiment](evaluation.md) produced no accepted raw generated answers on the 18-case regression. One experimental reply could be repaired with exact evidence. Citation repair remains outside live chat. The [SFT v2 proposal](sft_v2_plan.md) is a future experiment. Independent grades and authorized artifact delivery remain outstanding.

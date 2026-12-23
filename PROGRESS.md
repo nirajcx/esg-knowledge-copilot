@@ -171,6 +171,27 @@ The [16-case register](problems_and_ans.md) tracks the issues behind the move fr
 - Re-ran `load_testing.benchmark` on disposable loopback PostgreSQL: **192/192 passed, 0 failures** (`overview` 1,500 rows / 4 clients: `81.97 QPS`, p95 `56.4 ms`; `search` 1,500 rows / 4 clients: `30.19 QPS`, p95 `148.5 ms`).
 - Verified **228 passed, 23 skipped** default pytest, **ruff check + format** on 133 files, and **`alembic 0007 (head)` / zero drift**.
 
+## SFT format forensics, safe citation repair & controlled MPS prompt test — 24 December 2026
+
+- Audited `data/training/d747c663e6f7dcf0/esg_sft.zip` (`sft_train.jsonl`): **`1,531 / 1,531` (`100%`)** of multi-sentence SFT training targets had **partial/trailing-only citations** (`0 / 1,531` had per-sentence inline `[S1]`/`[S2]` tags), explaining Stage B's `15/18` `missing_citation` failures. Also `43/46` generated sentences across the 18-case regression drafts were non-verbatim paraphrases (`1` exact sentence match, `2` numeric mismatches).
+- Ran controlled real offline Apple MPS experiment (**Treatment A**: appending explicit verbatim + per-sentence citation instructions to the user turn while keeping `SYSTEM` unchanged): valid syntax **dropped `16/18 → 12/18`**, median/p95 **slowed `3.373/6.043 s → 4.045/6.852 s`**, `accepted_raw` stayed `0/18`, **`repaired_exact` reached `1/18`** (`0/6` adv. false pos.), and `abstain_on_not_found` stayed `0/6`. Treatment A was **rejected** from production prompts to avoid regressing syntax and latency.
+- Added unambiguous exact-span `repair_citations()` in [evidence.py](backend/app/services/evidence.py) (with `repaired: bool` separate from raw acceptance; rejects ambiguous multi-source matches, paraphrases, numeric drift, and dropped negations/conditions/obligations) and synthetic tests in [test_evidence_verifier.py](backend/tests/test_evidence_verifier.py). Replay on frozen Control drafts yielded `0/18` unsafe repairs (`numeric_inconsistency: 3`, `unsupported_paraphrase: 15`).
+- Authored [docs/sft_v2_plan.md](docs/sft_v2_plan.md) for a future authorized free Colab T4 run (**no training executed**). Verified **229 passed, 23 skipped** default pytest and **ruff check + format** on 142 files.
+
+## Durable short-transaction evaluation workflow — 24 December 2026
+
+- Refactored [eval_runner.py](backend/app/services/eval_runner.py) into **3 short RLS-scoped database transactions** (`_claim` → GPU inference with **no DB connection held** + per-case `_heartbeat` / cancel checks → advisory-locked `_commit` with full authorization, artifact, lineage, and quote revalidation).
+- Added persistent `job_state` (`queued`, `running`, `completed`, `retryable`, `failed`, `cancelled`), 5-minute leases with stale-lease recovery, bounded retries (`MAX_EVAL_ATTEMPTS=3`), duplicate prevention, per-case `progress`, per-arm `median_seconds`/`p95_seconds`/`cited_cases`/`verified_links`, `EVAL_CATEGORIES` (all 12 assignment categories) and `evaluation_mode` (`model_only_controlled`) in [auto_eval.py](backend/app/services/auto_eval.py).
+- Added `POST /api/studio/{dataset_id}/runs/{run_id}/evaluations/{eval_id}/cancel` in [studio.py](backend/app/api/studio.py) + Next.js proxy allowlist, blocked incomplete `auto_local` jobs in `verify_publish_gate()` ([releases.py](backend/app/services/releases.py)), and upgraded [studio.tsx](frontend/app/studio.tsx) with `job_state` badge, `done/total` progress, `attempt X/3`, **Retry comparison**, and **Cancel comparison**.
+- Verified **230 passed, 24 skipped** default pytest, **ruff check + format** on 143 files, **15/15 passed in 14.83s** Postgres suite (`test_durable_eval.py`, `test_auto_eval_gates.py`, `test_releases.py`), **`alembic 0008 (head)` / zero drift**, and **frontend `check` + `build`**.
+
+## Final defensive security, cleanliness & retention hardening — 24 December 2026
+
+- Hardened [retention_purge.py](scripts/retention_purge.py) to unconditionally protect any `run_id` / `previous_run_id` referenced by `ActiveRelease` (`protected_active_refs`, `skipped_protected_count`), dry-run verified (`mode: "dry_run"`, `deleted_sources_count: 0`, `eligible_run_artifacts: []`).
+- Tracked secret/path/weight scan returned **zero** private keys, API tokens, hardcoded passwords, `/Users/` absolute paths, or tracked weight/pickle/`.env` files.
+- `uv lock --check --offline` passed (`72 packages`); `pip-audit`/`npm audit` live CVE advisory scans **not claimed** because offline mode prevents advisory database access.
+- Verified **230 passed, 24 skipped** default pytest, **ruff check + format** on 144 files, **`alembic 0008 (head)` / zero drift**, and prior full offline suite **`253 passed, 1 skipped in 79.07s`**.
+
 ## Final local review, 24 December 2026
 
 The offline PostgreSQL, BGE and MPS suite passed 250 tests with one browser skip. After the queued-grade guard change the nine evaluation gate tests passed. Default pytest passed 228 with 23 skipped. Ruff passed on 139 files, Alembic reported 0007 head without drift and TypeScript and the production build passed. Chrome separately passed in 70.07 seconds after mobile layout, baseline and pacing fixes. The synthetic selector check does not establish tenant answer quality.
@@ -182,3 +203,9 @@ Pending work includes the automatic three-model comparison runner, human grading
 - [Runner](backend/app/services/eval_runner.py) executes local comparisons after complete candidate registration when inference is enabled. Studio provides manual retry and post-grade diagnostics. Migration 0008 applied with zero drift.
 - Ruff passed on 141 files. Default pytest passed 228 with 23 skipped. Offline PostgreSQL, BGE and Apple MPS passed 250 with one browser skip in 167.31s, including a real inference smoke check on synthetic adapters. Frontend type check and build passed. UI returned 200 and unauthenticated comparison returned 401.
 - Pending work includes independent grading, domain evaluation of real tenant artifacts, broader labeled questions and durable recovery across restarts. No model training ran.
+
+## Assignment review follow-up, 24 December 2026
+
+The full offline suite with PostgreSQL, BGE, MPS and Chrome passed 254 tests in 240.68 seconds. Default tests passed 230 with 24 skipped. Targeted release and evaluation tests passed 15. Ruff passed on 145 files, TypeScript and production build passed, four notebooks passed static checks and Alembic reported 0008 head without drift. Seven local artifact digests matched the delivery manifest.
+
+Remaining work includes structured evaluation labels, independent human grades, generated answer support, unattended scheduling, an approved advisory scan and private delivery. See the [matrix](docs/assignment_compliance_matrix.md).
