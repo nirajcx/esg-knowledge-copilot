@@ -296,6 +296,21 @@ Append one dated entry for each material failure, experiment or design decision.
 
 **Interview takeaway.** “Security and compliance are only real when deleting a source immediately removes it from retrieval, blocks restoration at the database layer, and automatically retires every model version trained on it.”
 
+## 13. Verified synthetic Colab T4 tenant training and checkpoint resume on 23 December
+
+**Observed goal.** Notebook 04 ([04_tenant_adapter.ipynb](../ml/notebooks/04_tenant_adapter.ipynb)) previously had static checks only. We needed an actual free hosted GPU trial proving end-to-end Studio export, step-10 checkpoint persistence, intermediate Studio registration, fresh runtime restart recovery and final candidate registration — without sending any customer data or held-out questions externally.
+
+**Execution.**
+- Generated 12 fictional *Nova Plant* synthetic TXT files outside Git and drove them through the live local API, ingestion worker and `contoso` Staff Studio workspace (`run_id`: `068f71ec-48fa-4618-8f77-1e75e43c3932`, 2 distinct synthetic reserved questions, 12 approved pairs, conservative 1-epoch plan).
+- Ran on free interactive **Google Colab Tesla T4** (14.5 GiB free of 14.6 GiB, PyTorch `2.14.1+cu130`, CUDA `13.0`, Transformers `4.57.6`, PEFT `0.18.1`, Accelerate `1.12.0`, bitsandbytes `0.48.2`). Added a temporary `if len(losses) == 10: break` in the Colab copy after `write_result()` to capture step 10 cleanly.
+- Verified downloaded step-10 artifacts by SHA-256 (catching an older pre-existing `resume.pt` in Downloads and using the verified `resume (1).pt`, SHA-256 `94298a33...aeab`). Confirming tenant isolation live, `northwind` could not see `contoso`'s exported run; switching to `contoso.admin` showed `10 / 12` updates (`exported`, `Lineage Intact`).
+- Restarted the Colab runtime cleanly, removed the temporary `break`, set `RESUME` and `RESUME_SHA256`, and verified training resumed directly at **update 11 of 12** (`0.3167`) and finished **update 12 of 12** (`0.3685`) in `30.58 s` cumulative loop time.
+- Verified final `report.json` matched `step10_report.json` on all 10 prior loss values exactly (`True`), and registered the final files in Studio → **`12 / 12 updates · T4 · 31 seconds · latest 0.3685 · Candidate · Lineage Intact`** (`adapter_sha256`: `4284d21c62aa4d6fc663ae92c041265ed62137c9862d3a4265bcd9942143d800`).
+
+**Remaining limits.** This trial verifies mechanics and recovery on synthetic data only (billing = free / unmeasured). Independent domain accuracy, the fresh 18-question generator challenge, 50-case human grades and dynamic per-tenant LoRA serving remain pending. Full checksums and settings are recorded in [TRAINING.md](../TRAINING.md).
+
+**Interview takeaway.** “Testing checkpoint resume means restarting the runtime, verifying every tensor/optimizer SHA-256 before restoring, confirming step 11 continues instead of step 1, and checking that the final report preserves losses 1–10 identically.”
+
 ## 13. Integration audit and browser verification, 23 December 2026
 
 **Failure and fix.** The browser proxy rejected the new releases, grading, publish, rollback and deletion paths before FastAPI. Added exact routes and matching size limits while retaining origin checks. Oversized normalized blind forms now fail during import. Invalid evaluation input no longer echoes raw validation data. Baselines cannot reference the candidate itself.

@@ -102,6 +102,13 @@ The [16-case register](problems_and_ans.md) tracks the issues behind the move fr
 - Added [docs/colab_tenant_checklist.md](docs/colab_tenant_checklist.md) for a safe synthetic-only free Colab T4/L4 verification and checkpoint-resume trial on notebook 04.
 - Ruff lint and format passed on 122 files. Default pytest passed 204 with 21 skipped. Full PostgreSQL suite (`ESG_TEST_POSTGRES=1`) passed **222 tests with 3 skipped in 15.84s**. Frontend `check` and `build` passed. No training ran locally.
 
+## Verified synthetic Colab T4 run and checkpoint recovery
+
+- Executed [04_tenant_adapter.ipynb](ml/notebooks/04_tenant_adapter.ipynb) on free interactive **Google Colab Tesla T4** (`Torch 2.14.1+cu130`, `CUDA 13.0`) using 12 fictional *Nova Plant* synthetic TXT files in `contoso` Staff Studio (`run_id`: `068f71ec-48fa-4618-8f77-1e75e43c3932`). No customer data or evaluation prompts were transferred.
+- Paused at update 10 (`21.97 s`, loss `0.3313` → `0.1869`, checkpoint SHA-256 `94298a33...aeab`), registered intermediate `10 / 12` (`exported`) in Studio, restarted the Colab runtime cleanly, resumed at **update 11 of 12** (`0.3167`) and finished **update 12 of 12** (`0.3685`, cumulative `30.58 s`).
+- Verified exact 10-step loss prefix preservation (`True`), adapter header/SHA-256 (`4284d21c...d800`) and live tenant isolation (`northwind` could not see `contoso`'s run). Registered final files in Studio → **`candidate`** with **`Lineage Intact`**. Recorded full checksums and settings in [TRAINING.md](TRAINING.md) (`billing = free / unmeasured`).
+- Remaining pending work: 50-case independent human grading, fresh 18-question generator challenge ([docs/generator_challenge.md](docs/generator_challenge.md)), dynamic per-tenant LoRA serving, physical blob purge and final report export.
+
 ## Integration checkpoint, 23 December 2026
 
 - Fixed proxy routing, evaluation size boundaries, rollback approval binding, stale delete state, saved registry label exposure and fallback attribution. Chrome now covers mobile grading, publication, rollback, cancellation and unrelated deletion. See [audit evidence](docs/engineering-log.md).

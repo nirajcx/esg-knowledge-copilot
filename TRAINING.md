@@ -120,4 +120,33 @@ The [50-case paired evaluation](docs/evaluation.md) covers closed-book inference
 
 ## Tenant adapter handoff
 
-[Training Studio](docs/training_studio.md) exports a private reviewed snapshot and [notebook 04](ml/notebooks/04_tenant_adapter.ipynb). Its training switches default to false. A fresh tenant adapter starts from the pinned base and does not overwrite Stage B. The notebook has only been checked statically. No tenant training metrics are available. Synthetic report checks exercise the registration API only.
+[Training Studio](docs/training_studio.md) exports a private reviewed snapshot and [notebook 04](ml/notebooks/04_tenant_adapter.ipynb). Its training switches default to false. A fresh tenant adapter starts from the pinned base and does not overwrite Stage B.
+
+### Verified synthetic Colab T4 checkpoint-resume trial — 23 December 2026
+
+A synthetic end-to-end trial used **12 fictional *Nova Plant* TXT sources** (one approved QA pair per file, two separate reserved synthetic questions) in the local `contoso` Staff Studio workspace. No real customer documents or evaluation prompts were transferred. A temporary `if len(losses) == 10: break` line was added in the Colab copy of the final cell to pause immediately after step 10 and removed before resuming.
+
+| Setting or measurement | Value |
+|---|---|
+| Run ID | `068f71ec-48fa-4618-8f77-1e75e43c3932` |
+| Snapshot digest | `4528dad011fdc00831da79d3ba53fcc51404a536022a4cf649550133e7015bde` |
+| Pinned notebook SHA-256 | `977276e23bf5ded652c2b29fd32da97e27c900f06ac53fb6d9d0d7337fc3d10c` |
+| GPU and runtime | Tesla T4 (14.5 GiB free of 14.6 GiB), PyTorch 2.14.1+cu130, CUDA 13.0 |
+| Libraries | Transformers 4.57.6, PEFT 0.18.1, Accelerate 1.12.0, bitsandbytes 0.48.2 |
+| Plan | Conservative (1 epoch, lr `0.00002`, 12 examples, 12 planned updates, rank 8) |
+| Step-10 pause | Updates 1–10 in `21.97 s`; initial loss `0.3313`, update-10 loss `0.1869` |
+| Resume after runtime restart | Resumed at **update 11 of 12** (`0.3167`), update 12 (`0.3685`); cumulative `30.58 s` |
+| Prefix preservation | Final `report.json` matched `step10_report.json` on all 10 prior loss values exactly (`True`) |
+| Studio registration | Step-10 imported as `10 / 12` (`exported`); final imported as `12 / 12` (`candidate`, `Lineage Intact`) |
+| Cost | Free tier; billing unmeasured |
+
+| Artifact | Size (bytes) | SHA-256 |
+|---|---:|---|
+| Step-10 `resume.pt` | 13,210,047 | `94298a3384b3acf0f24716b09af26434f22f9c0c10ba5cd1ba569a1e31fdaeab` |
+| Step-10 `adapter_model.safetensors` | 4,372,840 | `6dd20f0fcfb8e626e230db356c8e6fc39a48025b078553b5d93e4d8bffdadbca` |
+| Final `resume.pt` | — | `5e4d91af9448cb5f0abf98d38aaaf749f107102e34ff098215926f65f7ecd734` |
+| Final `report.json` | 538 | `99bb4113094962c050a24d6ad10cd18670d9ec119b52a0dc689204aae7e9438e` |
+| Final `adapter_model.safetensors` | 4,372,840 | `4284d21c62aa4d6fc663ae92c041265ed62137c9862d3a4265bcd9942143d800` |
+| Final `adapter_config.json` | 978 | `a9b1c0f1a6a80b5197c1b836d11e1097b2f872a24869c023f8a2d9423ebb49ad` |
+
+This proves end-to-end synthetic training, intermediate Studio registration, fresh runtime restart recovery and final candidate registration. It does **not** establish domain accuracy, production tenant quality or live LoRA serving. All downloaded weights and checkpoints stay outside Git.
