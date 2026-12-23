@@ -103,6 +103,19 @@ def select_factor(rows, spec, year, region, base):
             and f.get("method", "").casefold() == (spec.method or "")
         ):
             matches.append(item)
+    if not matches and spec.facility and base == "litre" and region != "GLOBAL":
+        global_available = any(
+            row.fields.get("region", "").upper() == "GLOBAL"
+            and row.fields.get("factor_code", "").upper() == spec.factor_code
+            and row.fields.get("year") == str(year)
+            and row.fields.get("unit", "").casefold() == expected.casefold()
+            and not row.fields.get("method")
+            for row in rows
+        )
+        if global_available:
+            raise CannotAnswer(
+                "No matching regional fuel factor. Specify GLOBAL to use the available global factor."
+            )
     factor = unique(matches, "emission factor")
     return factor, number(factor.fields.get("value", ""))
 
@@ -145,8 +158,8 @@ class Result(BaseModel):
     value: str
     unit: str
     formula: str
-    sources: list[Citation] = Field(exclude=True)
-    answer: str = Field(exclude=True)
+    sources: list[Citation] = Field(default_factory=list, exclude=True)
+    answer: str = Field(default="", exclude=True)
 
 
 def calculate(spec: Calculation, rows: list[TableRow], *, default_region=None) -> Result:
@@ -206,6 +219,9 @@ def _calculate(spec, rows, default_region):
         raise CannotAnswer("Provide an activity amount and unit, or a facility and month.")
 
     stored = facility_record.fields.get("region") if facility_record else None
+    # GLOBAL is an explicit fuel factor selection, independent of the facility location.
+    if base == "litre" and spec.region and spec.region.upper() == "GLOBAL":
+        stored = None
     if stored and spec.region and stored.upper() != spec.region.upper():
         raise CannotAnswer("Requested region conflicts with the facility record.")
     region = stored or spec.region or (default_region if spec.facility else None)

@@ -101,15 +101,16 @@ def parse_calculation(question: str, rows: list[TableRow]) -> Calculation:
         len(months) < 2 or re.search(r"\b(through|to|until|between)\b", q)
     ):
         raise CannotAnswer("List every month to include in the total explicitly.")
-    labels = set()
+    # Persist only the label supplied by the user. Resolve internal codes again on each turn.
+    labels = {}
     for row in rows:
         if not row.fields.get("facility_code"):
             continue
         for field in ("facility_code", "name"):
             label = row.fields.get(field, "")
             if label and re.search(rf"(?<!\w){re.escape(label.casefold())}(?!\w)", q):
-                labels.add(row.fields["facility_code"])
-    if len(months) > 24 or any(len(label) > 100 for label in labels):
+                labels[row.fields["facility_code"]] = label
+    if len(months) > 24 or any(len(label) > 100 for label in labels.values()):
         raise CannotAnswer("Use a shorter facility code and up to 24 months.")
     if len(labels) > 1:
         raise CannotAnswer("Specify one facility.")
@@ -123,6 +124,6 @@ def parse_calculation(question: str, rows: list[TableRow]) -> Calculation:
         region=next(iter(regions), None),
         year=int(next(iter(years))) if len(years) == 1 else None,
         method=methods[0] if methods else None,
-        facility=next(iter(labels), None),
+        facility=next(iter(labels.values()), None),
         months=months,
     )

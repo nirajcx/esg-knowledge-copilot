@@ -1,4 +1,4 @@
-"""Single-turn grounded responses. Verify every source before emitting any text."""
+"""Grounded responses. Verify every source before emitting any text."""
 
 import json
 import re
@@ -42,6 +42,7 @@ class Answer(BaseModel):
     sources: list[Citation] = Field(default_factory=list)
     helper_calls: list[Result] = Field(default_factory=list)
     mode: Literal["calculator", "extractive", "model", "guard"]
+    calculation: Calculation | None = Field(default=None, exclude=True)
 
 
 def checked(db, user, reply):
@@ -66,7 +67,13 @@ def calculator(request, db, user, *, spec=None, question=None):
         result = calculate(spec, rows, default_region=defaults.get(str(user.tenant_id)))
     except CannotAnswer as exc:
         audit(db, request, user, f"calculation.{exc.status}")
-        return Answer(status=exc.status, answer=str(exc), request_id=request_id, mode="calculator")
+        return Answer(
+            status=exc.status,
+            answer=str(exc),
+            request_id=request_id,
+            mode="calculator",
+            calculation=spec,
+        )
     reply = checked(
         db,
         user,
@@ -75,6 +82,7 @@ def calculator(request, db, user, *, spec=None, question=None):
             answer=result.answer,
             sources=result.sources,
             helper_calls=[result],
+            calculation=spec,
             request_id=request_id,
             mode="calculator",
         ),
@@ -88,6 +96,10 @@ def compute(body: Calculation, request: Request, db: DB, user: User) -> Answer:
     return calculator(request, db, user, spec=body)
 
 
+def blocked(q):
+    return bool(unsafe(q) or "<|" in q or PRIVATE.search(q) or OFF_TOPIC.search(q))
+
+
 def grounded(body, request, db, user):
     q = body.question
     settings = request.app.state.settings
@@ -96,7 +108,7 @@ def grounded(body, request, db, user):
     def stop(status="not_found", message=NO_EVIDENCE):
         return Answer(request_id=request_id, status=status, answer=message, mode="guard")
 
-    if unsafe(q) or "<|" in q or PRIVATE.search(q) or OFF_TOPIC.search(q):
+    if blocked(q):
         return stop(
             "refused",
             "I can help with authorized ESG information. Please ask a non-sensitive ESG question.",
@@ -195,7 +207,10 @@ def chat(body: Chat, request: Request, db: DB, user: User) -> Answer:
 
 @router.post("/chat/stream", response_class=StreamingResponse)
 def stream(body: Chat, request: Request, db: DB, user: User):
-    reply = chat(body, request, db, user)
+    return stream_answer(chat(body, request, db, user))
+
+
+def stream_answer(reply):
 
     def events():
         for token in re.findall(r"\s*\S+\s*", reply.answer):
