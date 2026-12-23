@@ -12,9 +12,20 @@ from pydantic import BaseModel, Field
 from backend.app.api.auth import DB, User, audit
 from backend.app.api.search import Question
 from backend.app.services.calculations import Calculation, CannotAnswer, Result, TableRow, calculate
+from backend.app.services.estimates import estimate_request, join_estimate, missing_evidence
 from backend.app.services.evidence import TAG
+from backend.app.services.facts import ConflictingFacts, direct_fact
+from backend.app.services.policy_answers import compliance_summary, historical_rule, policy_answer
 from backend.app.services.questions import numeric_intent, parse_calculation
-from backend.app.services.retrieval import Citation, citation, records, retrieve, verify_quotes
+from backend.app.services.relations import domain_answer
+from backend.app.services.retrieval import (
+    Citation,
+    citation,
+    eligible,
+    records,
+    retrieve,
+    verify_quotes,
+)
 from ml.data_preparation.passages import unsafe
 from ml.inference.local import respond
 from ml.inference.retrieval import Source
@@ -53,13 +64,17 @@ def checked(db, user, reply):
     return reply
 
 
-def calculator(request, db, user, *, spec=None, question=None):
-    request_id = request.state.request_id
-    rows = [
+def table_rows(db, user):
+    return [
         TableRow.from_fields(p.fields, citation(p, name, digest))
         for p, name, digest in records(db, user, tables=True)
         if p.fields
     ]
+
+
+def calculator(request, db, user, *, spec=None, question=None):
+    request_id = request.state.request_id
+    rows = table_rows(db, user)
     try:
         if spec is None:
             spec = parse_calculation(question, rows)
@@ -97,7 +112,10 @@ def compute(body: Calculation, request: Request, db: DB, user: User) -> Answer:
 
 
 def blocked(q):
-    return bool(unsafe(q) or "<|" in q or PRIVATE.search(q) or OFF_TOPIC.search(q))
+    culinary = re.search(r"\b(?:recipe|recipes|cooking instructions)\b", q, re.I) and not re.search(
+        r"\b(?:emissions?|waste|carbon|energy|water|sustainability|esg|footprint)\b", q, re.I
+    )
+    return bool(unsafe(q) or "<|" in q or PRIVATE.search(q) or OFF_TOPIC.search(q) or culinary)
 
 
 def grounded(body, request, db, user):
@@ -120,14 +138,94 @@ def grounded(body, request, db, user):
             return stop()
         return calculator(request, db, user, question=q)
     try:
+        match = estimate_request(q)
+        if match and body.scope != "shared":
+            # Facility identifiers belong to the row clause. Only require numbers
+            # from the deadline clause to appear in the tenant policy.
+            deadline = re.split(r"\s+and\s+", q, flags=re.I)[1]
+            policies = eligible(db, user, deadline, prose=True)
+            combined = join_estimate(match, table_rows(db, user), policies.values())
+            if combined:
+                answer, result, source = combined
+                return checked(
+                    db,
+                    user,
+                    Answer(
+                        request_id=request_id,
+                        mode="calculator",
+                        status="answered",
+                        answer=answer,
+                        sources=[*result.sources, source],
+                        helper_calls=[result],
+                    ),
+                )
+        items = eligible(
+            db, user, q, tenant=body.scope != "shared", shared=body.scope != "tenant", prose=True
+        )
+        supported = None
+        if body.scope != "shared":
+            # Validate date arguments and scope qualifiers in their own clauses.
+            # The general retrieval path still requires every requested number.
+            policies = items
+            historical = re.search(r"\b(?:recalculate|restate|revise)\b", q, re.I)
+            if (historical or re.search(r"\b(?:baseline|scope)\b", q, re.I)) and re.search(
+                r"\d", q
+            ):
+                policies = eligible(db, user, "", prose=True)
+            if historical:
+                supported = historical_rule(q, policies.values(), table_rows(db, user))
+            supported = supported or policy_answer(q, policies.values())
+        supported = (
+            supported or missing_evidence(q, items.values()) or domain_answer(q, items.values())
+        )
+        if not supported:
+            fact = direct_fact(q, items.values())
+            if fact:
+                text, source = fact
+                supported = (f"{text} [S1]", [source])
+        if supported:
+            answer, sources = supported
+            return checked(
+                db,
+                user,
+                Answer(
+                    request_id=request_id,
+                    mode="extractive",
+                    status="answered",
+                    answer=answer,
+                    sources=sources,
+                ),
+            )
+        summary = compliance_summary(q, items.values())
+        if summary:
+            answer, sources = summary
+            return checked(
+                db,
+                user,
+                Answer(
+                    request_id=request_id,
+                    mode="extractive",
+                    status="partial",
+                    answer=answer,
+                    sources=sources,
+                ),
+            )
         matches = retrieve(
             db,
             user,
             q,
+            items=items,
             embeddings=settings.enable_embeddings,
             tenant=body.scope != "shared",
             prose=True,
             shared=body.scope != "tenant",
+        )
+    except CannotAnswer as exc:
+        return stop(exc.status, str(exc))
+    except ConflictingFacts:
+        return stop(
+            "needs_clarification",
+            "Multiple source statements match. Specify the document or version.",
         )
     except (OSError, ValueError):
         raise HTTPException(503, "Source library unavailable") from None

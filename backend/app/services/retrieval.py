@@ -124,13 +124,12 @@ def fuse(*rankings):
     return sorted(scores, key=scores.get, reverse=True)
 
 
-def retrieve(db, user, question, *, embeddings=False, shared=False, tenant=True, prose=False):
+def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
     items = {}
     if tenant:
         items = {p.id: citation(p, name, digest) for p, name, digest in records(db, user)}
     if shared:
         items.update(shared_library())
-    query, anchors = policy_terms(question)
     if prose:
         # Apply eligibility before the two-passage prompt limit, including dense hits.
         numbers = set(re.findall(r"\b\d+\b", question))
@@ -144,6 +143,15 @@ def retrieve(db, user, question, *, embeddings=False, shared=False, tenant=True,
             and not TAG.search(c.quote)
             and numbers <= set(re.findall(r"\b\d+\b", c.quote))
         }
+    return items
+
+
+def retrieve(
+    db, user, question, *, embeddings=False, shared=False, tenant=True, prose=False, items=None
+):
+    if items is None:
+        items = eligible(db, user, question, shared=shared, tenant=tenant, prose=prose)
+    query, anchors = policy_terms(question)
     if anchors:
         items = {key: c for key, c in items.items() if anchors.intersection(terms(c.quote))}
     sources = [Source(c.filename, str(c.passage_id), c.quote) for c in items.values()]

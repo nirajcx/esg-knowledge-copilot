@@ -9,8 +9,13 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from backend.app.services.document_processing.table_parser import column_key
 from backend.app.services.retrieval import Citation
+from ml.data_preparation.passages import unsafe
 
+RECORD_UNITS = {"WATER": "kL", "WASTE": "kg", "NOTE": ""}
 COLUMNS = {
+    "WATER": "water_kl",
+    "WASTE": "waste_kg",
+    "NOTE": "note",
     "GRID_ELEC": "electricity_kwh",
     "DIESEL": "diesel_litres",
     "PETROL": "petrol_litres",
@@ -32,7 +37,7 @@ UNITS = {
 class Calculation(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     operation: Literal["activity", "factor", "emissions", "total", "percentage_change"]
-    factor_code: Literal["GRID_ELEC", "DIESEL", "PETROL", "LPG"]
+    factor_code: Literal["GRID_ELEC", "DIESEL", "PETROL", "LPG", "WATER", "WASTE", "NOTE"]
     year: int | None = Field(default=None, strict=True, ge=1900, le=2099)
     region: str | None = Field(default=None, pattern=r"^[A-Za-z]{2,8}$")
     method: Literal["location", "market"] | None = None
@@ -120,13 +125,14 @@ def select_factor(rows, spec, year, region, base):
     return factor, number(factor.fields.get("value", ""))
 
 
-def resolve_facility(rows, label):
+def resolve_facility(rows, label, *, allow_city=False):
+    keys = ("name", "facility_code", "city") if allow_city else ("name", "facility_code")
     names = [
         r
         for r in rows
         if r.fields.get("facility_code")
         and r.fields.get("name")
-        and label.casefold() in {r.fields["name"].casefold(), r.fields["facility_code"].casefold()}
+        and label.casefold() in {r.fields[k].casefold() for k in keys if r.fields.get(k)}
     ]
     if names:
         record = unique(names, "facility")
@@ -185,6 +191,10 @@ def activity_row(rows, code, month, column):
 def _calculate(spec, rows, default_region):
     base = "kWh" if spec.factor_code == "GRID_ELEC" else "litre"
     lookup = spec.operation == "activity"
+    if spec.factor_code in RECORD_UNITS:
+        if not lookup:
+            raise CannotAnswer("This field supports monthly record lookup only.")
+        base = RECORD_UNITS[spec.factor_code]
     if lookup and (not spec.facility or len(spec.months) != 1 or spec.region or spec.method):
         raise CannotAnswer("Specify one facility and month without a factor region or method.")
     if not lookup and base == "kWh" and not spec.method:
@@ -226,7 +236,7 @@ def _calculate(spec, rows, default_region):
             len(periods) != 2 or periods != sorted(periods)
         ):
             raise CannotAnswer("Specify two months in chronological order.")
-        code, facility_record = resolve_facility(rows, spec.facility)
+        code, facility_record = resolve_facility(rows, spec.facility, allow_city=lookup)
         if facility_record:
             cite(facility_record)
     elif spec.operation in ("total", "percentage_change"):
@@ -240,9 +250,22 @@ def _calculate(spec, rows, default_region):
             raise CannotAnswer("Specify a year consistent with the activity period.")
         column = COLUMNS[spec.factor_code]
         record = activity_row(rows, code, month, column)
-        value = str(number(record.fields[column]))
+        raw = record.fields[column]
+        note = record.fields.get("note", "")
+        if note and (len(note) > 500 or unsafe(note) or "<|" in note or "[" in note):
+            raise CannotAnswer("Review the monthly record before using its note.", missing=True)
+        if spec.factor_code == "NOTE":
+            if not raw:
+                raise CannotAnswer("No usable note was found.", missing=True)
+            value = raw
+        else:
+            value = str(number(raw))
+        label = {"NOTE": "Recorded note", "WATER": "Water", "WASTE": "Waste"}.get(
+            spec.factor_code, f"{spec.factor_code} consumption"
+        )
         cite(record)
         tags = " ".join(f"[S{i + 1}]" for i in range(len(sources)))
+        qualifier = f" Recorded note: {note}." if note and spec.factor_code != "NOTE" else ""
         return Result(
             operation="activity",
             factor_code=spec.factor_code,
@@ -254,7 +277,7 @@ def _calculate(spec, rows, default_region):
             unit=base,
             formula=f"Monthly record ({column})",
             sources=sources,
-            answer=f"{spec.factor_code} consumption ({month}) = {value} {base}. {tags}",
+            answer=f"{label} ({month}) = {value}{' ' + base if base else ''}.{qualifier} {tags}",
         )
 
     stored = facility_record.fields.get("region") if facility_record else None
@@ -332,6 +355,12 @@ def _calculate(spec, rows, default_region):
     period = ", ".join(periods) if periods else str(spec.year)
     method = f", {spec.method}-based" if spec.method else ""
     answer = f"{label} for {spec.factor_code} ({region}, {period}{method}) = {value} {unit}. {tags}"
+    if spec.operation == "emissions":
+        step = steps[0]
+        answer += (
+            f" Calculation: {step.normalized_activity} {base} × {step.factor} "
+            f"{step.factor_unit} ÷ 1000 = {step.tonnes_co2e} tCO2e before rounding."
+        )
     if example_sources:
         answer += " Example factors from the supplied table. " + " ".join(
             f"[{tag}]" for tag in example_sources
