@@ -367,20 +367,38 @@ function Workspace({
             </div>
             <section className="panel mb-5">
               <h3>Your chat activity</h3>
-              <p className="text-sm">Saved replies using My organization</p>
+              <p className="text-sm">
+                Saved replies using My organization · personal scope only
+              </p>
               {info.replies ? (
                 <dl className="grid gap-4 grid-cols-2 lg:grid-cols-5 mt-4">
                   {[
                     ["Replies", info.replies],
-                    ["With sources", info.cited],
+                    ["Today", info.questions_today ?? 0],
+                    ["Answered", info.answered ?? 0],
+                    ["Partial", info.partial ?? 0],
                     ["Not found", info.not_found],
+                    ["Refused", info.refused ?? 0],
+                    [
+                      "With sources",
+                      `${info.cited} / ${info.replies}`,
+                    ],
+                    ["Generator calls", info.generator_calls ?? 0],
                     [
                       "Rated helpful",
                       info.rated
-                        ? info.helpful + " / " + info.rated
+                        ? `${info.helpful} / ${info.rated}`
                         : "No ratings",
                     ],
-                    ["Average response", info.average_ms + " ms"],
+                    [
+                      "Latency (avg / p95)",
+                      `${info.average_ms ?? 0} / ${info.p95_ms ?? 0} ms`,
+                    ],
+                    ["Published models", info.published_models ?? 0],
+                    [
+                      "Est. cost (unbilled)",
+                      `$${(info.estimated_cost_usd ?? 0).toFixed(4)}`,
+                    ],
                   ].map(([label, value]) => (
                     <div key={label}>
                       <dt className="text-sm text-gray-600">{label}</dt>
@@ -393,6 +411,10 @@ function Workspace({
                   Ask your first question →
                 </a>
               )}
+              <small className="block mt-3 text-gray-600">
+                Cost is an illustrative planning estimate ($0.41 / 1,000
+                requests midpoint from SCALING.md), not billed usage.
+              </small>
             </section>
             {(info.failed > 0 || info.ready < info.documents) && (
               <a className="block mb-5" href="#documents">

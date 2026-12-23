@@ -54,6 +54,12 @@ try {
     .first()
     .waitFor();
   await login("northwind.admin");
+  // The combined Studio and chat journey can exceed 120 user requests per minute.
+  const started = Date.now();
+  let calls = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname.startsWith("/api/")) calls++;
+  });
   await link("Documents").first().click();
   await ready("Upload to Staff");
   await page.getByLabel("Choose file").setInputFiles({
@@ -101,6 +107,7 @@ try {
     await button("Queue handoff").click();
     await button("Download snapshot").waitFor();
   }
+  let baselineRunId = null;
   for (const version of [1, 2]) {
     if (version === 2) await queueAgain();
     let pack;
@@ -150,6 +157,7 @@ try {
       .getByLabel(`Evaluation pack for version ${version}`)
       .setInputFiles(
         jsonFile({
+          baseline_run_id: baselineRunId,
           cases: [
             {
               id: "demo",
@@ -176,6 +184,7 @@ try {
     page.once("dialog", (d) => d.accept());
     await button(`Publish version ${version}`).click();
     await ready(`Active release · Version ${version}`);
+    baselineRunId = pack.run_id;
     assert.equal(
       (
         await (
@@ -194,7 +203,18 @@ try {
   await button("Cancel handoff").click();
   await page.getByText("cancelled", { exact: true }).waitFor();
   await page.setViewportSize({ width: 1340, height: 840 });
+  if (calls >= 65) {
+    const remaining = started + 61000 - Date.now();
+    if (remaining > 0) await page.waitForTimeout(remaining);
+  }
   await link("Copilot").click();
+  const selector = page.getByLabel("Model version");
+  await selector
+    .locator('option[value^="tenant:"]')
+    .first()
+    .waitFor({ state: "attached" });
+  await selector.selectOption("retrieval_only");
+  assert.equal(await selector.inputValue(), "retrieval_only");
   await page.getByLabel("Conversation title").fill("Energy monitoring");
   await page
     .getByLabel("Ask Copilot")

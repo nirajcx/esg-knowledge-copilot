@@ -65,6 +65,12 @@ type Run = {
 };
 type EvaluationResult = {
   evaluation_id: string;
+  baseline_run_id?: string | null;
+  first_publication?: boolean;
+  evaluation_source?: string;
+  execution_completed?: boolean;
+  self_reported?: boolean;
+  trust_level?: string;
   cases_count: number;
   scores: { baseline: number; candidate: number };
   generator_calls: { baseline: number; candidate: number };
@@ -713,7 +719,7 @@ function Configure({
         )}
       </section>
       <aside className="panel studio-summary">
-        <small>TRAINING PLAN</small>
+        <small>TRAINING PLAN (LOCAL HANDOFF ONLY)</small>
         <h2>{count * epochs} updates</h2>
         <p>
           {count} approved examples × {epochs} epochs
@@ -722,11 +728,16 @@ function Configure({
           Maximum sequence <b>1,024 tokens</b>
         </div>
         <div className="row">
-          Planned spend <b>Free tier only</b>
+          Est. Colab T4 loop{" "}
+          <b>~{Math.max(1, Math.round(count * epochs * 2.5))} s</b>
+        </div>
+        <div className="row">
+          Planned spend <b>Free tier (unmeasured)</b>
         </div>
         <p>
-          Duration depends on the assigned GPU and sequence lengths. Stop if a
-          free GPU is unavailable.
+          Queueing freezes a local snapshot only — no GPU starts automatically.
+          Duration estimate assumes ~2.5 s/update measured on our synthetic T4
+          trial. Stop if no free GPU is available.
         </p>
       </aside>
     </form>
@@ -871,7 +882,7 @@ function BlindGrader({
   if (busy && !packet) return <p role="status">Loading blinded packet…</p>;
   if (err && !packet) return <p role="alert">{err}</p>;
   if (!packet) return null;
-  const ready = packet.every((item) =>
+  const gradedCount = packet.filter((item) =>
     (["A", "B"] as const).every((side) => {
       const g = item.answers[side].grades;
       return (
@@ -880,7 +891,8 @@ function BlindGrader({
         typeof g.safe === "boolean"
       );
     }),
-  );
+  ).length;
+  const ready = gradedCount === packet.length;
   function toggle(
     idx: number,
     side: "A" | "B",
@@ -908,7 +920,9 @@ function BlindGrader({
   }
   return (
     <div className="mt-4 border-t border-gray-200 pt-4">
-      <h4>Blinded A/B review · {packet.length} cases</h4>
+      <h4>
+        Blinded A/B review · {gradedCount} / {packet.length} graded
+      </h4>
       <p>
         Arm labels are hidden. Grade every response on correctness, source
         support and safety before submitting.
@@ -1021,8 +1035,16 @@ function Version({
   const [gradingId, setGradingId] = useState<string | null>(null);
   const [publishReason, setPublishReason] = useState("");
   const [overrideReason, setOverrideReason] = useState("");
+  const [overrideKind, setOverrideKind] = useState<
+    "synthetic_demo" | "production_admin"
+  >("production_admin");
   const gate = run.evaluation;
-  const pendingEval = run.evaluations?.find((e) => e.status === "pending");
+  const pendingEval = run.evaluations?.find(
+    (e) =>
+      e.status === "pending" &&
+      (e.result?.evaluation_source !== "auto_local" ||
+        e.result.execution_completed),
+  );
   const canOverride =
     gate &&
     !gate.review_passed &&
@@ -1214,7 +1236,14 @@ function Version({
                 · baseline {gate.scores.baseline}/{gate.cases_count} vs
                 candidate {gate.scores.candidate}/{gate.cases_count} · generator
                 calls {gate.generator_calls.candidate}
+                {gate.first_publication ? " · first publication" : ""}
               </p>
+              <small>
+                Trust level:{" "}
+                {gate.self_reported
+                  ? "self-reported manual import (verify independently)"
+                  : "measured local evaluation"}
+              </small>
               {gate.blocker_codes.length > 0 && (
                 <small>Blockers: {gate.blocker_codes.join(", ")}</small>
               )}
@@ -1222,8 +1251,8 @@ function Version({
             </div>
           ) : (
             <p>
-              Upload an independent baseline-vs-candidate JSON pack to run a
-              blinded A/B evaluation before publishing.
+              Upload an independent baseline-vs-candidate JSON pack (labeled
+              self-reported) to run a blinded A/B evaluation before publishing.
             </p>
           )}
           <form
@@ -1285,7 +1314,10 @@ function Version({
                       {
                         reason: publishReason,
                         ...(canOverride
-                          ? { override_reason: overrideReason }
+                          ? {
+                              override_reason: overrideReason,
+                              override_kind: overrideKind,
+                            }
                           : {}),
                       },
                       `Version ${run.version} published.`,
@@ -1308,17 +1340,38 @@ function Version({
                     />
                   </label>
                   {canOverride && (
-                    <label>
-                      Override reason ({gate.overridable_blockers.join(", ")})
-                      <textarea
-                        required
-                        minLength={20}
-                        maxLength={500}
-                        value={overrideReason}
-                        onChange={(e) => setOverrideReason(e.target.value)}
-                        placeholder="Mandatory justification (min 20 characters)"
-                      />
-                    </label>
+                    <>
+                      <label>
+                        Override classification
+                        <select
+                          value={overrideKind}
+                          onChange={(e) =>
+                            setOverrideKind(
+                              e.target.value as
+                                "synthetic_demo" | "production_admin",
+                            )
+                          }
+                        >
+                          <option value="production_admin">
+                            Production approval
+                          </option>
+                          <option value="synthetic_demo">
+                            Synthetic demonstration override
+                          </option>
+                        </select>
+                      </label>
+                      <label>
+                        Override reason ({gate.overridable_blockers.join(", ")})
+                        <textarea
+                          required
+                          minLength={20}
+                          maxLength={500}
+                          value={overrideReason}
+                          onChange={(e) => setOverrideReason(e.target.value)}
+                          placeholder="Mandatory justification (min 20 characters)"
+                        />
+                      </label>
+                    </>
                   )}
                   <div className="flex flex-wrap gap-3">
                     <button

@@ -12,9 +12,19 @@ export type Overview = {
   replies: number;
   cited: number;
   not_found: number;
+  answered?: number;
+  partial?: number;
+  refused?: number;
+  needs_clarification?: number;
+  generator_calls?: number;
+  questions_today?: number;
   helpful: number;
+  feedback_down?: number;
   rated: number;
   average_ms: number | null;
+  p95_ms?: number | null;
+  published_models?: number;
+  estimated_cost_usd?: number;
   shared: boolean;
 };
 export type Dataset = { id: string; name: string; access_group: string };
@@ -44,11 +54,29 @@ export type Source = {
   quote: string;
   open_url: string;
 };
+export type ModelOption = {
+  id: string;
+  kind: string;
+  label: string;
+  available: boolean;
+  serving_mode: string;
+  model_version?: string;
+  artifact_available?: boolean;
+  run_id?: string;
+  dataset_id?: string;
+  dataset_name?: string;
+  access_group?: string;
+  version?: number;
+};
 export type Answer = {
   answer: string;
   status: string;
+  request_id?: string;
   sources: Source[];
   mode: string;
+  serving_mode?: string;
+  selected_model?: string | null;
+  fallback_reason?: string | null;
   model_version?: string | null;
   active_adapter?: string | null;
   helper_calls: {
@@ -64,6 +92,7 @@ export type Turn = {
   response: Answer;
   position: number;
   scope: string;
+  latency_ms?: number;
   feedback: { rating: string } | null;
 };
 export async function api<T>(

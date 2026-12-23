@@ -8,7 +8,14 @@ import {
   Sparkles,
   MessageSquareText,
 } from "lucide-react";
-import { api, problem, type Thread, type Turn, type Answer } from "./client";
+import {
+  api,
+  problem,
+  type Thread,
+  type Turn,
+  type Answer,
+  type ModelOption,
+} from "./client";
 import { Sources } from "./documents";
 
 const path = "/api/conversations";
@@ -99,6 +106,8 @@ function Conversation({
     [error, warn] = useState(""),
     [draft, edit] = useState(""),
     [scope, choose] = useState("tenant"),
+    [model, chooseModel] = useState("auto"),
+    [models, setModels] = useState<ModelOption[]>([]),
     [more, next] = useState(false);
   const [name, rename] = useState("");
   const bottom = useRef<HTMLDivElement>(null),
@@ -118,6 +127,13 @@ function Conversation({
   }
   useEffect(() => {
     live.current = true;
+    api<ModelOption[]>("/api/models")
+      .then((rows) => {
+        if (live.current) setModels(rows);
+      })
+      .catch(() => {
+        if (live.current) setModels([]);
+      });
     if (id)
       history()
         .catch((e) => warn(problem(e)))
@@ -151,8 +167,8 @@ function Conversation({
         current.current = thread.id;
       }
       const reply = await api<
-        Answer & { message_id: string; position: number }
-      >(path + "/" + current.current + "/messages", { question, scope });
+        Answer & { message_id: string; position: number; latency_ms?: number }
+      >(path + "/" + current.current + "/messages", { question, scope, model });
       if (!live.current) return;
       set((prev) => [
         ...prev,
@@ -161,6 +177,7 @@ function Conversation({
           response: reply,
           message_id: reply.message_id,
           position: reply.position,
+          latency_ms: reply.latency_ms,
           scope,
           feedback: null,
         },
@@ -220,6 +237,11 @@ function Conversation({
             <div className="bubble">{t.question}</div>
             <small className="capitalize mb-2">
               {t.response.status.replaceAll("_", " ")} · {t.response.mode}
+              {t.response.serving_mode &&
+                ` · ${t.response.serving_mode.replaceAll("_", " ")}`}
+              {t.response.model_version && ` · ${t.response.model_version}`}
+              {t.response.fallback_reason &&
+                ` · fallback: ${t.response.fallback_reason.replaceAll("_", " ")}`}
               {t.response.active_adapter &&
                 ` · registry ${t.response.active_adapter}`}
             </small>
@@ -246,6 +268,24 @@ function Conversation({
               </details>
             ))}
             <Sources items={t.response.sources} />
+            <details className="mt-2">
+              <summary className="text-sm text-gray-600 cursor-pointer">
+                Answer trace
+              </summary>
+              <small className="block mt-1 break-all">
+                Model: {t.response.model_version || "None (extractive/helper)"} ·
+                Serving: {t.response.serving_mode || t.response.mode}
+                {t.response.fallback_reason
+                  ? ` · Fallback: ${t.response.fallback_reason}`
+                  : ""}
+                {t.response.request_id
+                  ? ` · Request ID: ${t.response.request_id}`
+                  : ""}
+                {t.latency_ms != null ? ` · Time: ${t.latency_ms} ms` : ""} ·
+                Sources: {t.response.sources.length} · Helper calls:{" "}
+                {t.response.helper_calls.length}
+              </small>
+            </details>
             <div className="flex gap-3 my-3">
               {(["up", "down"] as const).map((rating) => (
                 <button
@@ -311,21 +351,49 @@ function Conversation({
             }
           }}
         />
-        <div className="flex items-center justify-between">
-          <select
-            disabled={busy}
-            aria-label="Source scope"
-            value={scope}
-            onChange={(e) => choose(e.target.value)}
-          >
-            <option value="tenant">My organization</option>
-            {shared && (
-              <>
-                <option value="shared">Shared library</option>
-                <option value="both">Both libraries</option>
-              </>
-            )}
-          </select>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              disabled={busy}
+              aria-label="Source scope"
+              value={scope}
+              onChange={(e) => choose(e.target.value)}
+            >
+              <option value="tenant">Sources: My organization</option>
+              {shared && (
+                <>
+                  <option value="shared">Sources: Shared library</option>
+                  <option value="both">Sources: Both libraries</option>
+                </>
+              )}
+            </select>
+            <select
+              disabled={busy}
+              aria-label="Model version"
+              value={model}
+              onChange={(e) => chooseModel(e.target.value)}
+            >
+              {!models.length ? (
+                <>
+                  <option value="auto">Model: Auto</option>
+                  <option value="retrieval_only">Model: Retrieval only</option>
+                </>
+              ) : (
+                models.map((opt) => (
+                  <option key={opt.id} value={opt.id}>
+                    {opt.label}
+                    {opt.kind === "tenant_adapter" && !opt.artifact_available
+                      ? " (artifact missing)"
+                      : opt.kind !== "retrieval_only" &&
+                          opt.kind !== "auto" &&
+                          !opt.available
+                        ? " (offline)"
+                        : ""}
+                  </option>
+                ))
+              )}
+            </select>
+          </div>
           <button
             className="primary"
             aria-label="Send question"

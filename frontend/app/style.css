@@ -506,7 +506,13 @@ dialog::backdrop {
   resize: none;
   outline: none;
 }
+.composer .flex,
 .composer select {
+  min-width: 0;
+  max-width: 100%;
+}
+.composer select {
+  text-overflow: ellipsis;
   font-size: 13px;
 }
 .composer .primary {
@@ -868,4 +874,10 @@ dialog::backdrop {
 }
 .studio .panel label.flex {
   align-items: flex-start;
+}
+
+.panel details p,
+.panel details small {
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
