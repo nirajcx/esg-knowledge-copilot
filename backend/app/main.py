@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from backend.app.api import auth, chat, library, search
+from backend.app.api import auth, chat, conversations, library, search
 from backend.app.core.config import Settings
 from backend.app.core.limits import RequestLimits
 from backend.app.services.document_processing.validation import MAX_BYTES
@@ -69,4 +69,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(library.router)
     app.include_router(search.router)
     app.include_router(chat.router)
+    app.include_router(conversations.router)
     return app
