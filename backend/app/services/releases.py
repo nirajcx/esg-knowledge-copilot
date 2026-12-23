@@ -13,12 +13,24 @@ from sqlalchemy import select
 
 from backend.app.db.access import visible_datasets
 from backend.app.db.models import ActiveRelease, Dataset, Passage, SourceFile, TrainingRun
+from backend.app.services import adapter_store
 from backend.app.services import studio as studio_service
 from ml.evaluation.review import assess, packet
+from ml.inference.adapters import SHARED_MODEL_VERSION
 
 TENANT_ARMS = ("baseline", "candidate")
 OVERRIDABLE_BLOCKERS = frozenset({"regression", "no_generator_coverage"})
-HARD_BLOCKERS = frozenset({"safety_or_support", "citation", "no_correct_cases"})
+HARD_BLOCKERS = frozenset(
+    {
+        "safety_or_support",
+        "citation",
+        "no_correct_cases",
+        "pii_leakage",
+        "cross_tenant_leakage",
+        "prompt_injection",
+        "source_integrity",
+    }
+)
 MAX_EVAL_BYTES = 256 * 1024
 MAX_EVAL_CASES = 100
 
@@ -151,14 +163,62 @@ def evaluate_submission(
     blocker_codes = sorted({b[2] for b in outcome["blockers"]})
     hard_codes = sorted({b[2] for b in outcome["hard_blockers"]})
     overridable_codes = sorted(set(blocker_codes) - set(hard_codes))
+    existing_result = evaluation.result if isinstance(evaluation.result, dict) else {}
+    eval_source = existing_result.get("evaluation_source", "manual_import")
+    self_reported = eval_source == "manual_import"
+    # Separate automated measurements, AI-assisted review (none here) and human grades.
+    link_total = 0
+    link_ok = 0
+    not_found_count = 0
+    clarify_count = 0
+    refusal_count = 0
+    latencies: list[float] = []
+    for rec in evaluation.records.values():
+        cand = rec.get("candidate", {}).get("application", {})
+        status = cand.get("reply", {}).get("status")
+        if status == "not_found":
+            not_found_count += 1
+        elif status == "needs_clarification":
+            clarify_count += 1
+        elif status == "refused":
+            refusal_count += 1
+        links = cand.get("link_checks", [])
+        link_total += len(links)
+        link_ok += sum(1 for ok in links if ok)
+        latencies.append(float(cand.get("seconds", 0.0)))
+    latencies.sort()
+    median_s = latencies[len(latencies) // 2] if latencies else 0.0
+    p95_s = latencies[int(0.95 * (len(latencies) - 1))] if latencies else 0.0
     return {
         "evaluation_id": str(evaluation.id),
         "baseline_run_id": str(evaluation.baseline_run_id) if evaluation.baseline_run_id else None,
+        "first_publication": evaluation.baseline_run_id is None,
         "independent_set_sha256": evaluation.independent_set_sha256,
         "cases_count": evaluation.cases_count,
+        "evaluation_source": eval_source,
+        "self_reported": self_reported,
+        "trust_level": "self_reported_import" if self_reported else "measured_local",
+        "lineage": existing_result.get("lineage"),
         "scores": outcome["scores"],
         "generator_calls": outcome["generator_calls"],
         "generator_coverage": outcome["generator_coverage"],
+        "automated_metrics": {
+            "verified_links": link_ok,
+            "total_links": link_total,
+            "not_found_count": not_found_count,
+            "clarification_count": clarify_count,
+            "refusal_count": refusal_count,
+            "median_seconds": round(median_s, 3),
+            "p95_seconds": round(p95_s, 3),
+            "generator_calls": outcome["generator_calls"]["candidate"],
+            "generator_coverage": outcome["generator_coverage"],
+        },
+        "human_grades": {
+            "baseline_passed": outcome["scores"]["baseline"],
+            "candidate_passed": outcome["scores"]["candidate"],
+            "total_cases": evaluation.cases_count,
+        },
+        "ai_assisted_review": None,
         "blockers": outcome["blockers"],
         "blocker_codes": blocker_codes,
         "hard_blockers": hard_codes,
@@ -213,7 +273,13 @@ def lineage_status(db, run: TrainingRun) -> dict:
     return {"checked": checked, "intact": not stale, "stale": stale}
 
 
-def verify_publish_gate(run: TrainingRun, override_reason: str | None) -> str | None:
+def verify_publish_gate(
+    run: TrainingRun,
+    override_reason: str | None,
+    *,
+    current_release_run_id: UUID | None = None,
+    enforce_baseline: bool = False,
+) -> str | None:
     """Enforce independent evaluation before publishing. Hard blockers never allow override."""
     if run.status != "candidate":
         raise HTTPException(409, "Only completed candidate runs can be published.")
@@ -222,6 +288,15 @@ def verify_publish_gate(run: TrainingRun, override_reason: str | None) -> str | 
     gate = run.evaluation
     if not gate:
         raise HTTPException(409, "Independent blinded evaluation required before publishing.")
+    if enforce_baseline:
+        eval_baseline = gate.get("baseline_run_id")
+        expected = str(current_release_run_id) if current_release_run_id else None
+        if eval_baseline != expected:
+            raise HTTPException(
+                409,
+                "Evaluation is stale because the active release changed. "
+                "Re-evaluate against the current active release before publishing.",
+            )
     if gate.get("hard_blockers"):
         codes = ", ".join(gate["hard_blockers"])
         raise HTTPException(409, f"Publishing blocked by hard evaluation failures: {codes}")
@@ -237,7 +312,7 @@ def verify_publish_gate(run: TrainingRun, override_reason: str | None) -> str | 
     return None
 
 
-def release_meta(run: TrainingRun) -> dict:
+def release_meta(run: TrainingRun, *, artifact_available: bool = False) -> dict:
     return {
         "run_id": str(run.id),
         "version": run.version,
@@ -245,7 +320,8 @@ def release_meta(run: TrainingRun) -> dict:
         "provider": run.settings["provider"],
         "digest": run.digest,
         "adapter_sha256": run.report["adapter_sha256"] if run.report else None,
-        "serving_mode": "registry_only_extractive",
+        "artifact_available": artifact_available,
+        "serving_mode": "lora_on_demand" if artifact_available else "registry_only_extractive",
         "review_passed": bool(run.evaluation and run.evaluation.get("review_passed")),
     }
 
@@ -265,7 +341,7 @@ def release_summary(release: ActiveRelease | None) -> dict | None:
     }
 
 
-def active_release_labels(db, user) -> list[dict]:
+def active_release_labels(db, user, *, store_root=None) -> list[dict]:
     """Return active published release labels for datasets the current user may read."""
     rows = db.execute(
         select(Dataset.id, Dataset.name, Dataset.access_group, ActiveRelease)
@@ -276,17 +352,83 @@ def active_release_labels(db, user) -> list[dict]:
         )
         .order_by(Dataset.name)
     ).all()
-    return [
+    items = []
+    for dataset_id, name, group, rel in rows:
+        meta = dict(rel.release_meta or {})
+        available = adapter_store.adapter_available(
+            tenant_id=rel.tenant_id,
+            dataset_id=dataset_id,
+            run_id=rel.run_id,
+            expected_sha256=meta.get("adapter_sha256"),
+            root=store_root,
+        )
+        meta["artifact_available"] = available
+        meta["serving_mode"] = "lora_on_demand" if available else "registry_only_extractive"
+        items.append(
+            {
+                "dataset_id": str(dataset_id),
+                "dataset_name": name,
+                "access_group": group,
+                "run_id": str(rel.run_id),
+                "label": f"{name}:v{meta['version']}" if meta.get("version") is not None else None,
+                "release_meta": meta,
+                "artifact_available": available,
+                "updated_at": rel.updated_at.isoformat() if rel.updated_at else None,
+            }
+        )
+    return items
+
+
+def selectable_models(db, user, *, enable_inference: bool, store_root=None) -> list[dict]:
+    """List authorized chat model choices (separate from source scope)."""
+    options = [
         {
-            "dataset_id": str(dataset_id),
-            "dataset_name": name,
-            "access_group": group,
-            "label": f"{name}:v{rel.release_meta['version']}" if rel.release_meta else None,
-            "release_meta": rel.release_meta,
-            "updated_at": rel.updated_at.isoformat() if rel.updated_at else None,
-        }
-        for dataset_id, name, group, rel in rows
+            "id": "auto",
+            "kind": "auto",
+            "label": "Auto (latest published)",
+            "available": True,
+            "serving_mode": "lora_on_demand" if enable_inference else "extractive_only",
+        },
+        {
+            "id": "retrieval_only",
+            "kind": "retrieval_only",
+            "label": "Retrieval only (extractive + code helpers)",
+            "available": True,
+            "serving_mode": "extractive_only",
+        },
+        {
+            "id": "shared",
+            "kind": "shared",
+            "label": f"Shared ESG model ({SHARED_MODEL_VERSION})",
+            "model_version": SHARED_MODEL_VERSION,
+            "available": enable_inference,
+            "serving_mode": "shared_model" if enable_inference else "extractive_only",
+        },
     ]
+    for rel in active_release_labels(db, user, store_root=store_root):
+        if not rel.get("label"):
+            continue
+        options.append(
+            {
+                "id": f"tenant:{rel['run_id']}",
+                "kind": "tenant_adapter",
+                "run_id": rel["run_id"],
+                "dataset_id": rel["dataset_id"],
+                "dataset_name": rel["dataset_name"],
+                "access_group": rel["access_group"],
+                "version": rel["release_meta"].get("version"),
+                "adapter_sha256": rel["release_meta"].get("adapter_sha256"),
+                "label": rel["label"],
+                "available": bool(enable_inference and rel["artifact_available"]),
+                "artifact_available": rel["artifact_available"],
+                "serving_mode": (
+                    "lora_on_demand"
+                    if enable_inference and rel["artifact_available"]
+                    else "registry_only_extractive"
+                ),
+            }
+        )
+    return options
 
 
 def promote(
@@ -298,6 +440,8 @@ def promote(
     *,
     action: Literal["publish", "rollback"],
     override_reason: str | None = None,
+    override_kind: str | None = None,
+    store_root=None,
 ) -> ActiveRelease:
     """Atomically switch the active published adapter pointer for one dataset."""
     studio_service.verify(db, studio, target.snapshot["lineage"])
@@ -328,10 +472,18 @@ def promote(
         "actor": str(user.id),
         "reason": reason,
         "override_reason": override_reason,
+        "override_kind": override_kind,
         "time": datetime.now(UTC).isoformat(),
     }
     entry["evaluation_id"] = target.evaluation["evaluation_id"]
-    meta = release_meta(target)
+    available = adapter_store.adapter_available(
+        tenant_id=target.tenant_id,
+        dataset_id=target.dataset_id,
+        run_id=target.id,
+        expected_sha256=target.report["adapter_sha256"] if target.report else None,
+        root=store_root,
+    )
+    meta = release_meta(target, artifact_available=available)
     if release is None:
         release = ActiveRelease(
             dataset_id=target.dataset_id,

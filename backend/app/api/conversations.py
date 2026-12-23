@@ -37,6 +37,7 @@ class ThreadInfo(BaseModel):
 
 class Message(Question):
     scope: Literal["tenant", "shared", "both"] | None = None
+    model: str | None = Field(default=None, max_length=80)
 
 
 class Feedback(BaseModel):
@@ -197,8 +198,9 @@ def send(
     else:
         if spec:
             reply = calculator(request, db, user, spec=spec)
+            reply.selected_model = body.model or "auto"
         else:
-            reply = chat(Chat(question=resolved, scope=scope), request, db, user)
+            reply = chat(Chat(question=resolved, scope=scope, model=body.model), request, db, user)
     parent.turn_count += 1
     parent.updated_at = func.clock_timestamp()
     saved = Turn(

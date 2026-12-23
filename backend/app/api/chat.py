@@ -8,12 +8,14 @@ from uuid import UUID
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from backend.app.api.auth import DB, User, audit
 from backend.app.api.search import Question
+from backend.app.db.models import SourceFile
 from backend.app.services.calculations import Calculation, CannotAnswer, Result, TableRow, calculate
 from backend.app.services.estimates import estimate_request, join_estimate, missing_evidence
-from backend.app.services.evidence import TAG
+from backend.app.services.evidence import verify_grounded_draft
 from backend.app.services.facts import ConflictingFacts, direct_fact
 from backend.app.services.policy_answers import compliance_summary, historical_rule, policy_answer
 from backend.app.services.questions import numeric_intent, parse_calculation
@@ -28,6 +30,12 @@ from backend.app.services.retrieval import (
     verify_quotes,
 )
 from ml.data_preparation.passages import unsafe
+from ml.inference.adapters import (
+    SHARED_MODEL_VERSION,
+    AdapterKey,
+    AdapterUnavailableError,
+    ModelBusyError,
+)
 from ml.inference.local import respond
 from ml.inference.retrieval import Source
 
@@ -44,6 +52,7 @@ OFF_TOPIC = re.compile(
 
 class Chat(Question):
     scope: Literal["tenant", "shared", "both"] = "tenant"
+    model: str | None = Field(default=None, max_length=80)
 
 
 class Answer(BaseModel):
@@ -52,16 +61,87 @@ class Answer(BaseModel):
     request_id: UUID
     model_version: str | None = None
     active_adapter: str | None = None
+    serving_mode: Literal[
+        "tenant_adapter",
+        "shared_model",
+        "extractive_only",
+        "calculator",
+        "guard",
+        "fallback_extractive",
+    ] = "extractive_only"
+    selected_model: str | None = None
+    fallback_reason: str | None = None
     sources: list[Citation] = Field(default_factory=list)
     helper_calls: list[Result] = Field(default_factory=list)
     mode: Literal["calculator", "extractive", "model", "guard"]
     calculation: Calculation | None = Field(default=None, exclude=True)
 
 
-def attach_release(db, user, scope, reply):
+def _normalize_model(model: str | None) -> str:
+    if not model or model == "auto":
+        return "auto"
+    if model in ("shared", "retrieval_only"):
+        return model
+    if model.startswith("tenant:"):
+        try:
+            UUID(model[7:])
+            return model
+        except ValueError:
+            pass
+    raise HTTPException(422, "Invalid model selection")
+
+
+def _resolve_model(db, user, scope: str, model_choice: str, *, store_root=None) -> dict | None:
+    """Resolve and authorize a requested model selection. Never grants unauthorized access."""
+    if model_choice == "retrieval_only":
+        return {"kind": "retrieval_only"}
+    if model_choice == "shared":
+        return {"kind": "shared", "label": SHARED_MODEL_VERSION}
+    if model_choice.startswith("tenant:"):
+        target_run_id = model_choice[7:]
+        releases = active_release_labels(db, user, store_root=store_root)
+        match = next((r for r in releases if r.get("run_id") == target_run_id), None)
+        if match is None:
+            raise HTTPException(404, "Selected model version not found or not authorized")
+        return {"kind": "tenant_adapter", "release": match}
+    # auto: prefer authorized published tenant release when available for tenant/both scope
+    if scope != "shared":
+        releases = active_release_labels(db, user, store_root=store_root)
+        if len(releases) == 1:
+            return {"kind": "tenant_adapter", "release": releases[0]}
+        if len(releases) > 1:
+            return {"kind": "tenant_candidates", "releases": releases}
+    return {"kind": "shared", "label": SHARED_MODEL_VERSION}
+
+
+def _select_candidate_release(
+    db, user, releases: list[dict], matches: list[Citation]
+) -> dict | None:
+    """When multiple datasets have active releases, pick the one matching retrieved evidence."""
+    source_ids = [m.file_id for m in matches if not m.shared and m.file_id]
+    if source_ids:
+        ds_ids = set(
+            str(d)
+            for d in db.scalars(
+                select(SourceFile.dataset_id).where(
+                    SourceFile.id.in_(source_ids), SourceFile.tenant_id == user.tenant_id
+                )
+            ).all()
+        )
+        for rel in releases:
+            if rel["dataset_id"] in ds_ids:
+                return rel
+    return None
+
+
+def attach_release(db, user, scope, reply, *, store_root=None):
     """Surface active published adapter metadata without misattributing extractive answers."""
     if scope != "shared":
-        labels = [r["label"] for r in active_release_labels(db, user) if r.get("label")]
+        labels = [
+            r["label"]
+            for r in active_release_labels(db, user, store_root=store_root)
+            if r.get("label")
+        ]
         if labels:
             reply.active_adapter = ", ".join(labels)
     return reply
@@ -70,7 +150,12 @@ def attach_release(db, user, scope, reply):
 def checked(db, user, reply):
     if reply.sources and not verify_quotes(db, user, reply.sources):
         return Answer(
-            request_id=reply.request_id, status="not_found", answer=NO_EVIDENCE, mode="guard"
+            request_id=reply.request_id,
+            status="not_found",
+            answer=NO_EVIDENCE,
+            mode="guard",
+            serving_mode="guard",
+            selected_model=reply.selected_model,
         )
     return reply
 
@@ -98,6 +183,7 @@ def calculator(request, db, user, *, spec=None, question=None):
             answer=str(exc),
             request_id=request_id,
             mode="calculator",
+            serving_mode="calculator",
             calculation=spec,
         )
     reply = checked(
@@ -111,6 +197,7 @@ def calculator(request, db, user, *, spec=None, question=None):
             calculation=spec,
             request_id=request_id,
             mode="calculator",
+            serving_mode="calculator",
         ),
     )
     audit(db, request, user, f"calculation.{spec.operation}.{reply.status}")
@@ -132,10 +219,20 @@ def blocked(q):
 def grounded(body, request, db, user):
     q = body.question
     settings = request.app.state.settings
+    store_root = getattr(settings, "adapter_store_dir", "") or None
     request_id = request.state.request_id
+    selected_model = _normalize_model(body.model)
+    resolved_target = _resolve_model(db, user, body.scope, selected_model, store_root=store_root)
 
     def stop(status="not_found", message=NO_EVIDENCE):
-        return Answer(request_id=request_id, status=status, answer=message, mode="guard")
+        return Answer(
+            request_id=request_id,
+            status=status,
+            answer=message,
+            mode="guard",
+            serving_mode="guard",
+            selected_model=selected_model,
+        )
 
     if blocked(q):
         return stop(
@@ -147,7 +244,9 @@ def grounded(body, request, db, user):
     if numeric_intent(q):
         if body.scope == "shared":
             return stop()
-        return calculator(request, db, user, question=q)
+        calc_reply = calculator(request, db, user, question=q)
+        calc_reply.selected_model = selected_model
+        return calc_reply
     try:
         match = estimate_request(q)
         if match and body.scope != "shared":
@@ -164,6 +263,8 @@ def grounded(body, request, db, user):
                     Answer(
                         request_id=request_id,
                         mode="calculator",
+                        serving_mode="calculator",
+                        selected_model=selected_model,
                         status="answered",
                         answer=answer,
                         sources=[*result.sources, source],
@@ -202,6 +303,8 @@ def grounded(body, request, db, user):
                 Answer(
                     request_id=request_id,
                     mode="extractive",
+                    serving_mode="extractive_only",
+                    selected_model=selected_model,
                     status="answered",
                     answer=answer,
                     sources=sources,
@@ -216,6 +319,8 @@ def grounded(body, request, db, user):
                 Answer(
                     request_id=request_id,
                     mode="extractive",
+                    serving_mode="extractive_only",
+                    selected_model=selected_model,
                     status="partial",
                     answer=answer,
                     sources=sources,
@@ -242,42 +347,92 @@ def grounded(body, request, db, user):
         raise HTTPException(503, "Source library unavailable") from None
     if not matches:
         return stop()
+    fallback_reason: str | None = None
     # A year mentioned in prose is not verified reporting-year metadata.
     # Keep matching excerpts available without sending undated sources to the model.
-    if settings.enable_inference and not re.search(r"\b(?:19|20)\d{2}\b", q):
+    if (
+        resolved_target
+        and resolved_target["kind"] != "retrieval_only"
+        and settings.enable_inference
+        and not re.search(r"\b(?:19|20)\d{2}\b", q)
+    ):
         request.app.state.limits.check("preview", user.id, 10)
+        target_release = None
+        if resolved_target["kind"] == "tenant_adapter":
+            target_release = resolved_target["release"]
+        elif resolved_target["kind"] == "tenant_candidates":
+            target_release = _select_candidate_release(
+                db, user, resolved_target["releases"], matches
+            )
+            if target_release is None:
+                fallback_reason = "no_matching_dataset"
+        adapter_key = None
+        served_version = SHARED_MODEL_VERSION
+        served_mode: Literal["tenant_adapter", "shared_model"] = "shared_model"
+        if target_release is not None:
+            meta = target_release.get("release_meta") or {}
+            adapter_key = AdapterKey(
+                tenant_id=str(user.tenant_id),
+                dataset_id=target_release["dataset_id"],
+                run_id=target_release["run_id"],
+                adapter_sha256=meta.get("adapter_sha256", ""),
+            )
+            served_version = target_release["label"]
+            served_mode = "tenant_adapter"
+
+        def _invoke(messages):
+            if adapter_key is not None:
+                manager = request.app.state.adapter_manager
+                return manager.generate_tenant(adapter_key, messages, store_root=store_root)
+            return request.app.state.generate(messages)
+
+        result = None
         try:
             result = respond(
                 q,
                 [Source("record", str(i), m.quote) for i, m in enumerate(matches, 1)],
-                request.app.state.generate,
+                _invoke,
             )
+        except AdapterUnavailableError as exc:
+            fallback_reason = exc.code
+        except ModelBusyError:
+            fallback_reason = "model_busy"
         except (ValueError, RuntimeError, ImportError, OSError):
-            result = None
+            fallback_reason = "inference_unavailable"
         except HTTPException as exc:
             if exc.status_code != 503:
                 raise
-            result = None
+            fallback_reason = "model_busy"
         if result is not None:
             if result.status in ("not_found", "needs_clarification"):
                 return stop(result.status, result.answer)
             if result.status == "candidate":
-                selected = [matches[int(label[1:]) - 1] for label in result.citations]
-                # Only accept a complete verbatim passage. Substring checks can lose negation.
-                claim = TAG.sub("", result.answer).strip()
-                if len(selected) == 1 and claim == selected[0].quote.strip():
+                verified = verify_grounded_draft(result.answer, [m.quote for m in matches])
+                if verified.accepted:
+                    selected = [matches[i] for i in verified.citation_indices]
                     return checked(
                         db,
                         user,
                         Answer(
                             request_id=request_id,
                             mode="model",
+                            serving_mode=served_mode,
+                            selected_model=selected_model,
                             status="answered",
-                            answer=f"{claim} [S1]",
+                            answer=verified.answer,
                             sources=selected,
-                            model_version="esg-sft-20261222-200057",
+                            model_version=served_version,
                         ),
                     )
+                fallback_reason = verified.reason
+            else:
+                fallback_reason = result.reason or "draft_unverified"
+    elif (
+        resolved_target
+        and resolved_target["kind"] == "tenant_adapter"
+        and not settings.enable_inference
+    ):
+        fallback_reason = "inference_disabled"
     # Degraded mode is explicitly evidence-only. Never return a failed model draft.
     answer = "Relevant source excerpts" + "".join(
         f"\n“{m.quote}” [S{i}]" for i, m in enumerate(matches, 1)
@@ -289,6 +444,9 @@ def grounded(body, request, db, user):
             request_id=request_id,
             status="partial",
             mode="extractive",
+            serving_mode="fallback_extractive" if fallback_reason else "extractive_only",
+            selected_model=selected_model,
+            fallback_reason=fallback_reason,
             answer=answer,
             sources=matches,
         ),
@@ -297,8 +455,11 @@ def grounded(body, request, db, user):
 
 @router.post("/chat")
 def chat(body: Chat, request: Request, db: DB, user: User) -> Answer:
-    reply = attach_release(db, user, body.scope, grounded(body, request, db, user))
-    audit(db, request, user, f"chat.{reply.mode}.{reply.status}")
+    store_root = getattr(request.app.state.settings, "adapter_store_dir", "") or None
+    reply = attach_release(
+        db, user, body.scope, grounded(body, request, db, user), store_root=store_root
+    )
+    audit(db, request, user, f"chat.{reply.mode}.{reply.serving_mode}.{reply.status}")
     return reply
 
 

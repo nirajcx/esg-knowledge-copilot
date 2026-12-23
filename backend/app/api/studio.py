@@ -12,6 +12,8 @@ from sqlalchemy import select, text
 from backend.app.api.auth import DB, Admin, User, audit
 from backend.app.db.access import visible_datasets
 from backend.app.db.models import ActiveRelease, CandidateEvaluation, Dataset, Studio, TrainingRun
+from backend.app.services import adapter_store
+from backend.app.services import auto_eval as auto_eval_service
 from backend.app.services import releases as release_service
 from backend.app.services import studio as service
 from backend.app.services.document_processing.examples import question_key
@@ -63,6 +65,7 @@ class GradeSubmission(Input):
 class PublishRequest(Input):
     reason: str = Field(min_length=5, max_length=300)
     override_reason: str | None = Field(default=None, max_length=500)
+    override_kind: Literal["synthetic_demo", "production_admin"] = "production_admin"
 
 
 class RollbackRequest(Input):
@@ -320,7 +323,14 @@ def publish(
     user: Admin,
 ):
     studio, run = lookup(db, user, dataset_id, run_id)
-    override = release_service.verify_publish_gate(run, body.override_reason)
+    previous = db.get(ActiveRelease, dataset_id)
+    replaced_id = previous.run_id if previous else None
+    override = release_service.verify_publish_gate(
+        run,
+        body.override_reason,
+        current_release_run_id=replaced_id,
+        enforce_baseline=True,
+    )
     release = release_service.promote(
         db,
         studio,
@@ -329,7 +339,11 @@ def publish(
         body.reason,
         action="publish",
         override_reason=override,
+        override_kind=body.override_kind if override else None,
+        store_root=request.app.state.settings.adapter_store_dir or None,
     )
+    if replaced_id and hasattr(request.app.state, "adapter_manager"):
+        request.app.state.adapter_manager.evict(run_id=str(replaced_id))
     audit(db, request, user, "studio.publish", run.id)
     return {"run": summary(run), "release": release_service.release_summary(release)}
 
@@ -348,8 +362,12 @@ def transition(
         raise HTTPException(409, "Roll back before retiring a published version.")
     if action == "retire" and run.status == "candidate":
         record(db, request, user, run, "retired")
+        if hasattr(request.app.state, "adapter_manager"):
+            request.app.state.adapter_manager.evict(run_id=str(run.id))
     elif action == "cancel" and run.status in ("queued", "exported"):
         record(db, request, user, run, "cancelled")
+        if hasattr(request.app.state, "adapter_manager"):
+            request.app.state.adapter_manager.evict(run_id=str(run.id))
     elif action == "export" and run.status in ("queued", "exported"):
         service.verify(db, studio, run.snapshot["lineage"])
         if (
@@ -390,6 +408,7 @@ def create_evaluation(
         owner_id=user.id,
         run_id=run.id,
         **prepared,
+        result={"evaluation_source": "manual_import", "self_reported": True},
     )
     db.add(ev)
     db.flush()
@@ -435,6 +454,10 @@ def grade_evaluation(
         raise HTTPException(404, "Evaluation not found")
     if ev.status == "graded":
         raise HTTPException(409, "Evaluation already graded.")
+    if (ev.result or {}).get("evaluation_source") == "auto_local" and not ev.result.get(
+        "execution_completed"
+    ):
+        raise HTTPException(409, "Local comparison has not produced measurements yet.")
     result = release_service.evaluate_submission(ev, body.review, user, notes=body.notes)
     ev.status = "graded"
     ev.result = result
@@ -481,16 +504,41 @@ def rollback(
         or (approval["evaluation_id"] != target.evaluation.get("evaluation_id"))
     ):
         raise HTTPException(409, "Publish this candidate through its current evaluation first.")
+    replaced_id = release.run_id
     release_service.verify_publish_gate(target, approval.get("override_reason"))
-    updated = release_service.promote(db, studio, user, target, body.reason, action="rollback")
+    updated = release_service.promote(
+        db,
+        studio,
+        user,
+        target,
+        body.reason,
+        action="rollback",
+        store_root=request.app.state.settings.adapter_store_dir or None,
+    )
+    if replaced_id and hasattr(request.app.state, "adapter_manager"):
+        request.app.state.adapter_manager.evict(run_id=str(replaced_id))
     audit(db, request, user, "studio.rollback", target.id)
     return {"run": summary(target), "release": release_service.release_summary(updated)}
 
 
 @releases_router.get("/releases")
-def list_releases(db: DB, user: User):
+def list_releases(request: Request, db: DB, user: User):
     """Active published version metadata for datasets the caller can read."""
-    return release_service.active_release_labels(db, user)
+    return release_service.active_release_labels(
+        db, user, store_root=request.app.state.settings.adapter_store_dir or None
+    )
+
+
+@releases_router.get("/models")
+def list_models(request: Request, db: DB, user: User):
+    """Authorized selectable model options for chat (separate from source scope)."""
+    settings = request.app.state.settings
+    return release_service.selectable_models(
+        db,
+        user,
+        enable_inference=settings.enable_inference,
+        store_root=settings.adapter_store_dir or None,
+    )
 
 
 @router.post("/runs/{run_id}/result/files")
@@ -502,6 +550,7 @@ def register(
     request: Request,
     db: DB,
     user: Admin,
+    config: UploadFile | None = None,
 ):
     _, run = lookup(db, user, dataset_id, run_id)
     if run.status != "exported":
@@ -513,7 +562,11 @@ def register(
         result = Report.model_validate_json(raw, strict=True)
         weights = adapter.file.read()
         service.check_adapter(weights)
-    except (ValueError, ValidationError, RecursionError) as exc:
+        config_bytes = None
+        if config is not None:
+            config_bytes = config.file.read(adapter_store.MAX_CONFIG_BYTES + 1)
+            adapter_store.validate_adapter_config(config_bytes)
+    except (ValueError, ValidationError, RecursionError, adapter_store.AdapterStoreError) as exc:
         raise HTTPException(422, "Invalid notebook report or adapter header") from exc
     if (
         result.run_id != run.id
@@ -533,9 +586,29 @@ def register(
         or result.adapter_sha256 != hashlib.sha256(weights).hexdigest()
     ):
         raise HTTPException(422, "Result does not match the planned run and supplied adapter.")
+    try:
+        adapter_store.store_adapter(
+            tenant_id=run.tenant_id,
+            dataset_id=run.dataset_id,
+            run_id=run.id,
+            weights=weights,
+            expected_sha256=result.adapter_sha256,
+            config_bytes=config_bytes,
+            root=request.app.state.settings.adapter_store_dir or None,
+        )
+    except adapter_store.AdapterStoreError as exc:
+        raise HTTPException(422, f"Adapter storage validation failed: {exc}") from exc
     run.report = result.model_dump(mode="json")
     if len(result.losses) == run.settings["steps"]:
         record(db, request, user, run, "candidate")
+        studio_ws = db.get(Studio, dataset_id)
+        auto_eval_service.maybe_create_auto_evaluation(
+            db,
+            studio_ws,
+            run,
+            user,
+            store_root=request.app.state.settings.adapter_store_dir or None,
+        )
     else:
         run.events = [
             *run.events,

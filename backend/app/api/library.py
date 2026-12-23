@@ -284,6 +284,10 @@ def delete_file(
             studio.examples = updated_examples
             studio.revision += 1
 
+    if hasattr(request.app.state, "adapter_manager"):
+        for run_id in (*retired_runs, *cancelled_runs):
+            request.app.state.adapter_manager.evict(run_id=str(run_id))
+
     audit(db, request, user, "source.delete", source.id)
     return DeletionResult(
         file_id=source.id,
@@ -303,9 +307,19 @@ class Overview(BaseModel):
     replies: int
     cited: int
     not_found: int
+    answered: int = 0
+    partial: int = 0
+    refused: int = 0
+    needs_clarification: int = 0
+    generator_calls: int = 0
+    questions_today: int = 0
     helpful: int
+    feedback_down: int = 0
     rated: int
     average_ms: int | None
+    p95_ms: int | None = None
+    published_models: int = 0
+    estimated_cost_usd: float = 0.0
     shared: bool
 
 
@@ -320,6 +334,16 @@ def overview(request: Request, db: DB, user: User) -> Overview:
     conversations = select(func.count(Conversation.id)).where(
         Conversation.owner_id == user.id, Conversation.tenant_id == user.tenant_id
     )
+    published_models = (
+        db.scalar(
+            select(func.count(ActiveRelease.dataset_id)).where(
+                ActiveRelease.tenant_id == user.tenant_id,
+                ActiveRelease.dataset_id.in_(visible_datasets(user).with_only_columns(Dataset.id)),
+                ActiveRelease.run_id.is_not(None),
+            )
+        )
+        or 0
+    )
     # Count only personal organization-scope turns. PostgreSQL also filters revoked sources.
     activity = select(
         func.count(Turn.id).label("replies"),
@@ -329,15 +353,34 @@ def overview(request: Request, db: DB, user: User) -> Overview:
         func.count(Turn.id)
         .filter(Turn.response["status"].astext == "not_found")
         .label("not_found"),
+        func.count(Turn.id).filter(Turn.response["status"].astext == "answered").label("answered"),
+        func.count(Turn.id).filter(Turn.response["status"].astext == "partial").label("partial"),
+        func.count(Turn.id).filter(Turn.response["status"].astext == "refused").label("refused"),
+        func.count(Turn.id)
+        .filter(Turn.response["status"].astext == "needs_clarification")
+        .label("needs_clarification"),
+        func.count(Turn.id)
+        .filter(Turn.response["mode"].astext == "model")
+        .label("generator_calls"),
+        func.count(Turn.id)
+        .filter(func.date_trunc("day", Turn.created_at) == func.date_trunc("day", func.now()))
+        .label("questions_today"),
         func.count(Turn.id).filter(Turn.rating == "up").label("helpful"),
+        func.count(Turn.id).filter(Turn.rating == "down").label("feedback_down"),
         func.count(Turn.rating).label("rated"),
         func.round(func.avg(Turn.latency_ms)).label("average_ms"),
+        func.round(func.percentile_cont(0.95).within_group(Turn.latency_ms)).label("p95_ms"),
     ).where(Turn.tenant_id == user.tenant_id, Turn.owner_id == user.id, Turn.scope == "tenant")
+    stats = dict(db.execute(activity).mappings().one())
+    # Illustrative planning estimate from SCALING.md midpoint ($0.41 / 1,000 requests), not billed.
+    est_cost = round((stats["replies"] or 0) * 0.00041, 4)
     return Overview(
-        **db.execute(activity).mappings().one(),
+        **stats,
         documents=total,
         ready=ready,
         failed=failed,
         conversations=db.scalar(conversations),
+        published_models=published_models,
+        estimated_cost_usd=est_cost,
         shared=request.app.state.settings.enable_shared,
     )

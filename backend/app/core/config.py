@@ -33,6 +33,8 @@ class Settings(DatabaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     enable_inference: bool = False
     enable_shared: bool = False
+    adapter_store_dir: str = ""
+    max_loaded_adapters: int = Field(default=4, ge=1, le=16)
     facility_regions: dict[str, str] = Field(default_factory=dict)
 
     def connect(self):

@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.app.api.auth import DB, User, audit
 from backend.app.services.retrieval import Citation, retrieve, shared_library, verify_quotes
+from ml.inference.adapters import AdapterManager, ModelBusyError
 from ml.inference.local import LocalModel, respond
 from ml.inference.retrieval import Source
 
@@ -31,17 +32,33 @@ def search(body: Question, request: Request, db: DB, user: User) -> list[Citatio
 class LocalGenerator:
     """One lazy read-only Stage B model per process, with serialized MPS access."""
 
-    def __init__(self):
+    def __init__(self, manager: AdapterManager | None = None):
         self.lock = Lock()
-        self.model = None
+        self._model = None
+        self.manager = manager
+
+    @property
+    def model(self):
+        if self.manager is not None:
+            return self.manager._backend
+        return self._model
+
+    @model.setter
+    def model(self, value):
+        self._model = value
 
     def __call__(self, messages):
+        if self.manager is not None:
+            try:
+                return self.manager.generate_shared(messages, blocking=False)
+            except ModelBusyError:
+                raise HTTPException(503, "Local model busy", headers={"Retry-After": "5"}) from None
         if not self.lock.acquire(blocking=False):
             raise HTTPException(503, "Local model busy", headers={"Retry-After": "5"})
         try:
-            if self.model is None:
-                self.model = LocalModel()
-            return self.model.generate(messages)
+            if self._model is None:
+                self._model = LocalModel()
+            return self._model.generate(messages)
         finally:
             self.lock.release()
 

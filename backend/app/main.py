@@ -13,6 +13,7 @@ from backend.app.api import auth, chat, conversations, library, search, studio
 from backend.app.core.config import Settings
 from backend.app.core.limits import RequestLimits
 from backend.app.services.document_processing.validation import MAX_BYTES
+from ml.inference.adapters import AdapterManager
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -29,7 +30,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="ESG Knowledge Copilot", lifespan=lifespan)
     app.state.settings = settings
     app.state.limits = RequestLimits()
-    app.state.generate = search.LocalGenerator()
+    app.state.adapter_manager = AdapterManager(max_adapters=settings.max_loaded_adapters)
+    app.state.generate = search.LocalGenerator(manager=app.state.adapter_manager)
 
     @app.middleware("http")
     async def boundary(request: Request, call_next):

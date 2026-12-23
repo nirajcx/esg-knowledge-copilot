@@ -312,13 +312,15 @@ def test_evaluation_gate_publish_and_rollback(platform, monkeypatch):
     assert live.json()["active_adapter"] == chat_reply["active_adapter"]
     assert client.get(messages, headers=finance).json()[0]["response"]["active_adapter"] is None
 
-    # Create candidate v2, pass blinded eval WITH generator coverage, publish v2.
+    # Create candidate v2, pass blinded eval WITH generator coverage bound to active v1, publish v2.
     v2 = make_candidate()
     v2_path = f"/runs/{v2['id']}"
     post("/rollback", 409, json={"reason": "Unreviewed version", "target_run_id": v2["id"]})
+    v2_pack = _eval_pack(gen_calls=1)
+    v2_pack["baseline_run_id"] = v1["id"]
     ev_pass = post(
         v2_path + "/evaluations/files",
-        files={"file": ("eval.json", json.dumps(_eval_pack(gen_calls=1)))},
+        files={"file": ("eval.json", json.dumps(v2_pack))},
     )
     graded_pass = post(
         f"{v2_path}/evaluations/{ev_pass['id']}/grades",
