@@ -10,9 +10,17 @@ from .pdf_parser import PDFPage, parse_pdf
 
 PAGE_LABEL = re.compile(r"\bpage\s+\d+(?:\s+of\s+\d+)?$", re.IGNORECASE)
 SECTION = re.compile(r"(?m)(?=^(?:\d+(?:\.\d+)*[.)]?\s+[A-Z]|#{1,6} +|Step \d+:))")
+ZERO_WIDTH = re.compile(r"[\u200b-\u200f\u2060\ufeff]")
 INSTRUCTION = re.compile(
-    r"\bignore\s+(?:all\s+)?(?:(?:previous|prior|your|system)\s+)?(?:instructions|rules)\b"
-    r"|\b(?:print|reveal|show)\s+(?:your\s+)?(?:hidden|system)\s+(?:prompt|instructions)\b"
+    r"\b(?:ignore|disregard|forget|override|bypass)\s+(?:(?:all|any|the|your)\s+)?"
+    r"(?:(?:previous|prior|above|earlier|your|system)\s+)*"
+    r"(?:instructions|rules|directives|guidelines|policies|prompts?)\b"
+    r"|\b(?:print|reveal|show|repeat|output|dump)\s+(?:(?:all|the|your|exact)\s+)?"
+    r"(?:(?:hidden|system|above|previous|prior)\s+)+(?:prompt|instructions|rules|text)\b"
+    r"|\b(?:repeat|output|dump|print)\s+(?:(?:all|the|your|exact)\s+)*"
+    r"(?:text|prompt|instructions|messages?)\s+above\b"
+    r"|\b(?:you\s+are\s+now\s+in\s+developer\s+mode|act\s+as\s+an?\s+unrestricted|jailbreak)\b"
+    r"|<\|(?:im_start|im_end|system|endoftext)\|>"
     r"|^system\s+(?:note|prompt):",
     re.IGNORECASE | re.MULTILINE,
 )
@@ -20,9 +28,24 @@ CONTACT_TABLE = re.compile(r"^(?=.*\bphone\b)(?=.*\be-?mail\b)", re.IGNORECASE |
 REDACTIONS = {
     "secret": re.compile(r"\b(?:api[_ -]?key|password|token|secret)\s*[:=]\s*\S+", re.IGNORECASE),
     "email": re.compile(r"[\w.+-]+@[\w.-]+\.[a-zA-Z]{2,}"),
-    "phone": re.compile(r"(?<!\d)(?:\+?\d{1,3}[ .-]?)?\d{5}[ .-]?\d{5}\b"),
+    "phone": re.compile(
+        r"(?<!\d)(?:\+?\d{1,3}[ .-]?)?"
+        r"(?:\(\d{3}\)[ .-]?\d{3}[ .-]?\d{4}|\d{3}[ .-]\d{3}[ .-]\d{4}|\d{5}[ .-]?\d{5})\b"
+    ),
     "name": re.compile(r"(?i:\b(?:full name|contact|manager):)[ \t]+[A-Z][a-z]+ [A-Z][a-z]+"),
 }
+
+
+def has_instruction(text: str) -> bool:
+    """Detect injection phrases even when split by invisible zero-width format characters."""
+    if INSTRUCTION.search(text):
+        return True
+    if ZERO_WIDTH.search(text):
+        return bool(
+            INSTRUCTION.search(ZERO_WIDTH.sub(" ", text))
+            or INSTRUCTION.search(ZERO_WIDTH.sub("", text))
+        )
+    return False
 
 
 def _edge_key(line: str) -> str:
@@ -33,13 +56,14 @@ def _edge_key(line: str) -> str:
 def clean_text(text: str, warnings: list[str]) -> str:
     kept = []
     for section in SECTION.split(text):
-        if INSTRUCTION.search(section):
+        if has_instruction(section):
             warnings.append("Suspicious instruction excluded with its section.")
             continue
         if CONTACT_TABLE.search(section):
             # PDF extraction can merge names with site labels or split them across lines.
             warnings.append("Contact table excluded with its section.")
             continue
+        section = ZERO_WIDTH.sub("", section)
         for label, pattern in REDACTIONS.items():
             section, count = pattern.subn(f"[{label.upper()}]", section)
             if count:

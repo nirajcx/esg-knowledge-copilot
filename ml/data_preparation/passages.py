@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pypdf import PdfReader
 
-from backend.app.services.document_processing.text_cleaner import INSTRUCTION, REDACTIONS
+from backend.app.services.document_processing.text_cleaner import REDACTIONS, has_instruction
 
 PAGES = {
     "method.pdf": [
@@ -448,7 +448,7 @@ QUESTIONS = {
 
 
 def unsafe(text: str) -> bool:
-    return bool(INSTRUCTION.search(text) or any(p.search(text) for p in REDACTIONS.values()))
+    return bool(has_instruction(text) or any(p.search(text) for p in REDACTIONS.values()))
 
 
 def sentence(text: str, anchor: str) -> str:

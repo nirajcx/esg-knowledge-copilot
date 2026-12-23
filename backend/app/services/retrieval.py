@@ -16,6 +16,8 @@ from backend.app.services.evidence import TAG
 from ml.data_preparation.passages import unsafe
 from ml.data_preparation.sft import CPT, CPT_SHA
 from ml.inference.assets import ROOT, verify
+from ml.inference.embeddings import FILES as BGE_FILES
+from ml.inference.embeddings import REVISION as BGE_REVISION
 from ml.inference.embeddings import encode
 from ml.inference.retrieval import Index, Source, terms
 
@@ -146,6 +148,59 @@ def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
     return items
 
 
+@lru_cache(maxsize=1)
+def shared_vectors():
+    """Load the checksum-verified offline BGE matrix for shared training passages only."""
+    import torch
+
+    directory = ROOT / "data/training" / CPT
+    manifest_path = directory / "shared_bge_small_v15.json"
+    if not manifest_path.exists():
+        return None
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    if (
+        manifest.get("cpt_sha256") != CPT_SHA
+        or manifest.get("bge_revision") != BGE_REVISION
+        or manifest.get("bge_model_sha256") != BGE_FILES["model.safetensors"]
+        or manifest.get("vectors_file") != "shared_bge_small_v15.f32"
+    ):
+        raise ValueError("Shared vector index does not match pinned CPT or BGE archive")
+    vector_path = directory / manifest["vectors_file"]
+    verify(vector_path, manifest["vectors_sha256"])
+    count, dim = int(manifest["count"]), int(manifest["dim"])
+    ids = [UUID(key) for key in manifest["ids"]]
+    if len(ids) != count or vector_path.stat().st_size != count * dim * 4:
+        raise ValueError("Shared vector index shape mismatch")
+    matrix = torch.frombuffer(bytearray(vector_path.read_bytes()), dtype=torch.float32).reshape(
+        count, dim
+    )
+    return ids, matrix
+
+
+def semantic_shared(question, items, *, max_distance=0.35, limit=8):
+    """Exact cosine scan over the immutable shared training index (no ANN post-filtering)."""
+    import torch
+
+    loaded = shared_vectors()
+    if loaded is None:
+        return []
+    ids, matrix = loaded
+    query = torch.tensor(encode([question], query=True)[0], dtype=torch.float32)
+    # Both query and index vectors are L2-normalized, so cosine distance = 1 - dot.
+    distances = 1.0 - torch.mv(matrix, query)
+    order = torch.argsort(distances)
+    hits = []
+    for idx in order.tolist():
+        if float(distances[idx]) > max_distance:
+            break
+        key = ids[idx]
+        if key in items:
+            hits.append(key)
+            if len(hits) == limit:
+                break
+    return hits
+
+
 def retrieve(
     db, user, question, *, embeddings=False, shared=False, tenant=True, prose=False, items=None
 ):
@@ -156,13 +211,18 @@ def retrieve(
         items = {key: c for key, c in items.items() if anchors.intersection(terms(c.quote))}
     sources = [Source(c.filename, str(c.passage_id), c.quote) for c in items.values()]
     lexical = [UUID(hit.location) for hit in Index(sources).search(query, limit=8)]
-    dense = []
+    rankings = [lexical]
     if embeddings and tenant and items:
         try:
-            dense = semantic(db, user, question, prose=prose)
+            rankings.append(semantic(db, user, question, prose=prose))
         except (ImportError, RuntimeError, OSError, ValueError):
             pass
-    return [items[key] for key in fuse(lexical, dense) if key in items][:2]
+    if embeddings and shared and items:
+        try:
+            rankings.append(semantic_shared(question, items))
+        except (ImportError, RuntimeError, OSError, ValueError):
+            pass
+    return [items[key] for key in fuse(*rankings) if key in items][:2]
 
 
 def verify_quotes(db, user, sources):
