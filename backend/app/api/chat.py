@@ -18,6 +18,7 @@ from backend.app.services.facts import ConflictingFacts, direct_fact
 from backend.app.services.policy_answers import compliance_summary, historical_rule, policy_answer
 from backend.app.services.questions import numeric_intent, parse_calculation
 from backend.app.services.relations import domain_answer
+from backend.app.services.releases import active_release_labels
 from backend.app.services.retrieval import (
     Citation,
     citation,
@@ -50,10 +51,20 @@ class Answer(BaseModel):
     answer: str
     request_id: UUID
     model_version: str | None = None
+    active_adapter: str | None = None
     sources: list[Citation] = Field(default_factory=list)
     helper_calls: list[Result] = Field(default_factory=list)
     mode: Literal["calculator", "extractive", "model", "guard"]
     calculation: Calculation | None = Field(default=None, exclude=True)
+
+
+def attach_release(db, user, scope, reply):
+    """Surface active published adapter metadata without misattributing extractive answers."""
+    if scope != "shared":
+        labels = [r["label"] for r in active_release_labels(db, user) if r.get("label")]
+        if labels:
+            reply.active_adapter = ", ".join(labels)
+    return reply
 
 
 def checked(db, user, reply):
@@ -231,7 +242,6 @@ def grounded(body, request, db, user):
         raise HTTPException(503, "Source library unavailable") from None
     if not matches:
         return stop()
-    model_version = None
     # A year mentioned in prose is not verified reporting-year metadata.
     # Keep matching excerpts available without sending undated sources to the model.
     if settings.enable_inference and not re.search(r"\b(?:19|20)\d{2}\b", q):
@@ -252,7 +262,6 @@ def grounded(body, request, db, user):
             if result.status in ("not_found", "needs_clarification"):
                 return stop(result.status, result.answer)
             if result.status == "candidate":
-                model_version = "esg-sft-20261222-200057"
                 selected = [matches[int(label[1:]) - 1] for label in result.citations]
                 # Only accept a complete verbatim passage. Substring checks can lose negation.
                 claim = TAG.sub("", result.answer).strip()
@@ -266,7 +275,7 @@ def grounded(body, request, db, user):
                             status="answered",
                             answer=f"{claim} [S1]",
                             sources=selected,
-                            model_version=model_version,
+                            model_version="esg-sft-20261222-200057",
                         ),
                     )
     # Degraded mode is explicitly evidence-only. Never return a failed model draft.
@@ -282,14 +291,13 @@ def grounded(body, request, db, user):
             mode="extractive",
             answer=answer,
             sources=matches,
-            model_version=model_version,
         ),
     )
 
 
 @router.post("/chat")
 def chat(body: Chat, request: Request, db: DB, user: User) -> Answer:
-    reply = grounded(body, request, db, user)
+    reply = attach_release(db, user, body.scope, grounded(body, request, db, user))
     audit(db, request, user, f"chat.{reply.mode}.{reply.status}")
     return reply
 

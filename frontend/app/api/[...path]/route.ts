@@ -2,9 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 
 const cookie = "esg_session";
 const allowed = {
-  GET: /^(studio\/[\w-]+(\/notebook)?|auth\/me|overview|datasets|datasets\/[\w-]+\/versions|jobs\/[\w-]+|shared\/[\w-]+|files\/[\w-]+\/view|conversations(\/[\w-]+\/messages)?)$/,
-  POST: /^(studio\/[\w-]+\/(reserve|queue|generate\/[\w-]+|review\/[\w-]+|pairs\/[\w-]+\/files|runs\/[\w-]+\/(export|cancel|retire|result\/files))|auth\/(login|logout)|datasets\/[\w-]+\/files|conversations(\/[\w-]+\/messages)?|messages\/[\w-]+\/feedback|search)$/,
-  DELETE: /^conversations\/[\w-]+$/,
+  GET: /^(studio\/[\w-]+(\/notebook|\/runs\/[\w-]+\/evaluations\/[\w-]+)?|releases|auth\/me|overview|datasets|datasets\/[\w-]+\/versions|jobs\/[\w-]+|shared\/[\w-]+|files\/[\w-]+\/view|conversations(\/[\w-]+\/messages)?)$/,
+  POST: /^(studio\/[\w-]+\/(reserve|queue|rollback|generate\/[\w-]+|review\/[\w-]+|pairs\/[\w-]+\/files|runs\/[\w-]+\/(export|cancel|retire|publish|evaluations\/files|evaluations\/[\w-]+\/grades|result\/files))|auth\/(login|logout)|datasets\/[\w-]+\/files|conversations(\/[\w-]+\/messages)?|messages\/[\w-]+\/feedback|search)$/,
+  DELETE: /^(conversations|files)\/[\w-]+$/,
 };
 const headers = { "Cache-Control": "private, no-store" };
 function fail(status: number, detail: string) {
@@ -36,7 +36,14 @@ async function forward(req: NextRequest) {
     const size = Number(req.headers.get("content-length"));
     if (
       !size ||
-      size > (path.endsWith("/files") ? 12 * 1024 * 1024 + 16384 : 8192)
+      size >
+        (path.endsWith("/grades")
+          ? 128 * 1024
+          : path.endsWith("/evaluations/files")
+            ? 256 * 1024 + 16384
+            : path.endsWith("/files")
+              ? 12 * 1024 * 1024 + 16384
+              : 8192)
     )
       return fail(413, "Check the request size");
     upstream.set(

@@ -28,7 +28,11 @@ def wait_ready(process, url):
     os.getenv("ESG_TEST_WEB") != "1" or os.getenv("ESG_TEST_POSTGRES") != "1",
     reason="requires the Next.js production build, local PostgreSQL and Chrome",
 )
-def test_workspace(platform):
+def test_workspace(platform, tmp_path):
+    from backend.tests.test_releases import _synthetic_adapter
+
+    adapter = tmp_path / "synthetic.safetensors"
+    adapter.write_bytes(_synthetic_adapter())
     _, _, _, passwords = platform
     processes = []
     try:
@@ -57,7 +61,7 @@ def test_workspace(platform):
         wait_ready(processes[2], "http://127.0.0.1:3198/")
         assert all(p.poll() is None for p in processes)
         subprocess.run(
-            ["node", "frontend/tests/workspace.mjs"],
+            ["node", "frontend/tests/workspace.mjs", str(adapter)],
             input=json.dumps(passwords),
             check=True,
             text=True,

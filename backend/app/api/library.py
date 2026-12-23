@@ -1,5 +1,6 @@
 """Authorized dataset, processing job and cleaned source views."""
 
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -9,7 +10,17 @@ from sqlalchemy import func, select, text
 
 from backend.app.api.auth import DB, Admin, User, audit
 from backend.app.db.access import visible_datasets, visible_files
-from backend.app.db.models import Conversation, Dataset, Passage, SourceFile, Turn
+from backend.app.db.models import (
+    ActiveRelease,
+    Conversation,
+    Dataset,
+    Passage,
+    SourceFile,
+    Studio,
+    TrainingRun,
+    Turn,
+)
+from backend.app.services import studio as studio_service
 from backend.app.services.document_processing.validation import MAX_BYTES, validate_file
 from backend.app.services.uploads import temporary_source
 
@@ -165,6 +176,123 @@ def view(
         raise HTTPException(404, "Resource not found")
     audit(db, request, user, "source.view", file_id)
     return results
+
+
+class DeletionResult(BaseModel):
+    file_id: UUID
+    status: str
+    retired_runs: list[UUID]
+    cancelled_runs: list[UUID]
+    unlinked_release: bool
+    rejected_drafts: int
+
+
+@router.delete("/files/{file_id}")
+def delete_file(
+    file_id: UUID,
+    request: Request,
+    db: DB,
+    user: Admin,
+    reason: Annotated[str | None, Query(min_length=3, max_length=300)] = None,
+) -> DeletionResult:
+    """Soft-delete a source version, hide its passages immediately, and retire dependent models."""
+    source = found(db.scalar(visible_files(user).where(SourceFile.id == file_id)))
+    # Serialize with Studio queue/export/publish/rollback operations on the same dataset.
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 1))"),
+        {"key": str(source.dataset_id)},
+    )
+    db.refresh(source, ["status"], with_for_update=True)
+    if source.status == "deleted":
+        raise HTTPException(409, "Source version is already deleted")
+    source.status = "deleted"
+    source.error = reason or "Deleted by administrator"
+    file_key = str(source.id)
+
+    retired_runs: list[UUID] = []
+    cancelled_runs: list[UUID] = []
+    affected_ids: set[UUID] = set()
+    runs = db.scalars(select(TrainingRun).where(TrainingRun.dataset_id == source.dataset_id)).all()
+    for run in runs:
+        lineage = run.snapshot.get("lineage", []) if run.snapshot else []
+        if not any(row.get("file_id") == file_key for row in lineage):
+            continue
+        affected_ids.add(run.id)
+        if run.status in ("queued", "exported"):
+            run.status = "cancelled"
+            run.events = [
+                *run.events,
+                studio_service.event(
+                    user, f"auto-cancelled · source {source.filename} v{source.version} deleted"
+                ),
+            ]
+            cancelled_runs.append(run.id)
+        elif run.status in ("candidate", "published"):
+            run.status = "retired"
+            run.events = [
+                *run.events,
+                studio_service.event(
+                    user, f"auto-retired · source {source.filename} v{source.version} deleted"
+                ),
+            ]
+            retired_runs.append(run.id)
+
+    unlinked_release = False
+    release = db.get(ActiveRelease, source.dataset_id)
+    if release:
+        now = datetime.now(UTC)
+        if release.previous_run_id in affected_ids:
+            release.previous_run_id = None
+        if release.run_id in affected_ids:
+            old_id = release.run_id
+            old_version = release.release_meta["version"] if release.release_meta else None
+            release.run_id = None
+            release.previous_run_id = None
+            release.release_meta = None
+            release.updated_by = user.id
+            release.reason = f"Auto-retired after deleting {source.filename} v{source.version}"
+            release.updated_at = now
+            release.history = [
+                *release.history,
+                {
+                    "action": "auto_retire",
+                    "from_run_id": str(old_id),
+                    "to_run_id": None,
+                    "version": old_version,
+                    "actor": str(user.id),
+                    "reason": source.error,
+                    "override_reason": None,
+                    "time": now.isoformat(),
+                },
+            ]
+            unlinked_release = True
+
+    rejected_drafts = 0
+    studio = db.get(Studio, source.dataset_id)
+    if studio:
+        updated_examples = []
+        for row in studio.examples:
+            if row.get("file_id") == file_key and row.get("status") != "rejected":
+                row = {
+                    **row,
+                    "status": "rejected",
+                    "review": studio_service.event(user, "source deleted"),
+                }
+                rejected_drafts += 1
+            updated_examples.append(row)
+        if rejected_drafts:
+            studio.examples = updated_examples
+            studio.revision += 1
+
+    audit(db, request, user, "source.delete", source.id)
+    return DeletionResult(
+        file_id=source.id,
+        status=source.status,
+        retired_runs=retired_runs,
+        cancelled_runs=cancelled_runs,
+        unlinked_release=unlinked_release,
+        rejected_drafts=rejected_drafts,
+    )
 
 
 class Overview(BaseModel):

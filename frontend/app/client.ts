@@ -49,6 +49,8 @@ export type Answer = {
   status: string;
   sources: Source[];
   mode: string;
+  model_version?: string | null;
+  active_adapter?: string | null;
   helper_calls: {
     formula: string;
     value: string;

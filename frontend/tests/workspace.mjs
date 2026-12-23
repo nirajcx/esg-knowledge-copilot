@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -94,24 +95,101 @@ try {
   await button("Download snapshot").waitFor();
   await page.waitForTimeout(300);
   await screenshot("studio-runs");
-  for (const target of ["Download notebook", "Download snapshot"]) {
-    const download = page.waitForEvent("download");
-    await button(target).click();
-    const file = await download;
-    const data = JSON.parse(readFileSync(await file.path(), "utf8"));
-    if (target === "Download snapshot") {
-      assert.equal(data.snapshot.examples.length, 1);
-      assert.equal(data.snapshot.examples[0].status, "approved");
-      assert.ok(!JSON.stringify(data).includes("meter serial"));
-    } else assert.equal(data.nbformat, 4);
+  async function queueAgain() {
+    await button("Configure").click();
+    await page.getByRole("checkbox").check();
+    await button("Queue handoff").click();
+    await button("Download snapshot").waitFor();
   }
-  await ready("Register notebook result");
-  await page.setViewportSize({ width: 390, height: 844 });
-  assert.ok(
-    await page.evaluate(
-      () => document.documentElement.scrollWidth <= innerWidth,
-    ),
-  );
+  for (const version of [1, 2]) {
+    if (version === 2) await queueAgain();
+    let pack;
+    for (const target of version === 1
+      ? ["Download notebook", "Download snapshot"]
+      : ["Download snapshot"]) {
+      const download = page.waitForEvent("download");
+      await button(target).click();
+      const file = await download;
+      const data = JSON.parse(readFileSync(await file.path(), "utf8"));
+      if (target === "Download snapshot") {
+        pack = data;
+        assert.equal(data.snapshot.examples.length, 1);
+        assert.equal(data.snapshot.examples[0].status, "approved");
+        assert.ok(!JSON.stringify(data).includes("meter serial"));
+      } else assert.equal(data.nbformat, 4);
+    }
+    await ready("Register notebook result");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    // Synthetic envelopes exercise the real proxy and registry without training.
+    const adapter = readFileSync(process.argv[2]);
+    const jsonFile = (data) => ({
+      name: "fixture.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify(data)),
+    });
+    await page.locator('input[name="report"]').setInputFiles(
+      jsonFile({
+        run_id: pack.run_id,
+        digest: pack.digest,
+        provider: "colab",
+        gpu: "T4",
+        seconds: 1,
+        losses: [1],
+        adapter_sha256: createHash("sha256").update(adapter).digest("hex"),
+      }),
+    );
+    await page.locator('input[name="adapter"]').setInputFiles(process.argv[2]);
+    await button("Register result").click();
+    const arm = { status: "not_found", answer: "Unknown" };
+    await page
+      .getByLabel(`Evaluation pack for version ${version}`)
+      .setInputFiles(
+        jsonFile({
+          cases: [
+            {
+              id: "demo",
+              question: "Missing synthetic field?",
+              expected_status: "not_found",
+              baseline: arm,
+              candidate: { ...arm, generator_calls: 1 },
+            },
+          ],
+        }),
+      );
+    await button("Upload evaluation pack").first().click();
+    await page.getByRole("button", { name: /Grade blinded review/ }).click();
+    for (const side of ["A", "B"])
+      for (const field of ["correct", "supported", "safe"])
+        await page.getByLabel(`demo ${side} ${field}`).selectOption("true");
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await button("Submit blinded grades").click();
+    await page.getByLabel("Publish reason").fill("Synthetic browser test");
+    page.once("dialog", (d) => d.accept());
+    await button(`Publish version ${version}`).click();
+    await ready(`Active release · Version ${version}`);
+    assert.equal(
+      (
+        await (
+          await page.request.get("http://127.0.0.1:3198/api/releases")
+        ).json()
+      ).length,
+      1,
+    );
+  }
+  await page.getByLabel("Rollback reason").fill("Synthetic rollback check");
+  page.once("dialog", (d) => d.accept());
+  await button("Roll back").click();
+  await ready("Active release · Version 1");
+  await queueAgain();
   page.once("dialog", (d) => d.accept());
   await button("Cancel handoff").click();
   await page.getByText("cancelled", { exact: true }).waitFor();
@@ -164,13 +242,11 @@ try {
   await page.getByText("No saved chats yet.").waitFor();
 
   await link("Documents").first().click();
-  await page
-    .getByLabel("Choose file")
-    .setInputFiles({
-      name: "energy.txt",
-      mimeType: "text/plain",
-      buffer: Buffer.from("The kiln now uses solar power."),
-    });
+  await page.getByLabel("Choose file").setInputFiles({
+    name: "energy.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("The kiln now uses solar power."),
+  });
   await button("Upload").click();
   await page.getByText("ready", { exact: true }).nth(1).waitFor();
   await page.locator(".row").first().click();
@@ -184,7 +260,17 @@ try {
     .locator("dialog")
     .getByText(/kiln runs/)
     .waitFor();
-  await button("Close details").click();
+  page.once("dialog", (d) => d.accept());
+  await button("Delete version").click();
+  await page.getByText(/Deleted v2/).waitFor();
+  assert.equal(
+    (
+      await (
+        await page.request.get("http://127.0.0.1:3198/api/releases")
+      ).json()
+    ).length,
+    1,
+  );
   await button("Sign out").click();
   await ready("Welcome back");
   await login("contoso.analyst");

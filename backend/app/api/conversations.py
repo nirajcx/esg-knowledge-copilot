@@ -142,7 +142,7 @@ def history(
             position=t.position,
             question=t.question,
             scope=t.scope,
-            response=t.response,
+            response={**t.response, "active_adapter": None},
             created_at=t.created_at,
             latency_ms=t.latency_ms,
             feedback=Feedback(rating=t.rating, reason=t.reason) if t.rating else None,
@@ -208,7 +208,8 @@ def send(
         position=parent.turn_count,
         question="[Withheld]" if reply.status == "refused" else safe_text(question),
         scope=scope,
-        response=reply.model_dump(mode="json"),
+        # Dataset membership can change independently of the cited passages.
+        response=reply.model_dump(mode="json", exclude={"active_adapter"}),
         context=reply.calculation.model_dump(mode="json") if reply.calculation else None,
         latency_ms=round((perf_counter() - start) * 1000),
     )

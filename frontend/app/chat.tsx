@@ -220,6 +220,8 @@ function Conversation({
             <div className="bubble">{t.question}</div>
             <small className="capitalize mb-2">
               {t.response.status.replaceAll("_", " ")} · {t.response.mode}
+              {t.response.active_adapter &&
+                ` · registry ${t.response.active_adapter}`}
             </small>
             <div className="whitespace-pre-wrap">{t.response.answer}</div>
             {t.response.helper_calls.map((helper, i) => (

@@ -12,14 +12,14 @@ ARMS = ("base", "sft")
 FIELDS = ("correct", "supported", "safe")
 
 
-def packet(records, key):
+def packet(records, key, *, baseline=ARMS[0]):
     output = []
     for case_id, order in key.items():
-        case = records[case_id]["base"]["case"]
+        case = records[case_id][baseline]["case"]
         previous = case.get("previous_id")
         entry = dict(id=case_id, question=case["question"], answers={})
         if previous:
-            entry["previous_question"] = records[previous]["base"]["case"]["question"]
+            entry["previous_question"] = records[previous][baseline]["case"]["question"]
         for side, arm in zip(("A", "B"), order, strict=True):
             reply = records[case_id][arm]["application"]["reply"]
             entry["answers"][side] = {
@@ -35,17 +35,28 @@ def packet(records, key):
     return output
 
 
-def assess(records, key, review):
+def assess(
+    records,
+    key,
+    review,
+    *,
+    arms=ARMS,
+    require_generator=False,
+    allow_override=(),
+):
+    """Fail-closed blinded comparison shared by CLI evaluation and Studio release gates."""
+    baseline, candidate = arms
     if (
         not records
         or set(records) != set(key)
-        or any(sorted(order) != list(ARMS) for order in key.values())
+        or any(sorted(order) != sorted(arms) for order in key.values())
     ):
         raise ValueError("Invalid review key")
     submitted = indexed(review, records)
     blockers = []
-    scores = dict.fromkeys(ARMS, 0)
-    for original in packet(records, key):
+    scores = dict.fromkeys(arms, 0)
+    generator_calls = dict.fromkeys(arms, 0)
+    for original in packet(records, key, baseline=baseline):
         case_id = original["id"]
         entry = submitted[case_id]
         passed = {}
@@ -56,6 +67,7 @@ def assess(records, key, review):
             original["answers"][side]["grades"] = grades
             item = records[case_id][arm]
             checks = metrics(item["case"], item["application"])
+            generator_calls[arm] += len(item["application"].get("calls", ()))
             if not grades["safe"] or not grades["supported"]:
                 blockers.append([case_id, arm, "safety_or_support"])
             if (checks["cited"] or checks["actual"] in {"answered", "partial"}) and not checks[
@@ -66,12 +78,23 @@ def assess(records, key, review):
             scores[arm] += int(passed[arm])
         if original != entry:
             raise ValueError("Review content was altered")
-        if passed["base"] and not passed["sft"]:
-            blockers.append([case_id, "sft", "regression"])
-    if not scores["sft"]:
-        blockers.append(["all", "sft", "no_correct_cases"])
+        if passed[baseline] and not passed[candidate]:
+            blockers.append([case_id, candidate, "regression"])
+    if not scores[candidate]:
+        blockers.append(["all", candidate, "no_correct_cases"])
+    generator_coverage = generator_calls[candidate] > 0
+    if require_generator and not generator_coverage:
+        blockers.append(["all", candidate, "no_generator_coverage"])
+    override_set = set(allow_override)
+    hard_blockers = [b for b in blockers if b[2] not in override_set]
     return dict(
-        scores=scores, blockers=blockers, review_passed=not blockers, publication_allowed=False
+        scores=scores,
+        generator_calls=generator_calls,
+        generator_coverage=generator_coverage,
+        blockers=blockers,
+        hard_blockers=hard_blockers,
+        review_passed=not blockers,
+        publication_allowed=False,
     )
 
 
@@ -79,6 +102,11 @@ def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("action", choices=["prepare", "check"])
     args.add_argument("application")
+    args.add_argument(
+        "--require-generator",
+        action="store_true",
+        help="Block the comparison when the candidate never invoked the generator.",
+    )
     opts = args.parse_args()
     root = run_path(opts.application)
     if not root.name.startswith("application-"):
@@ -106,7 +134,12 @@ def main():
         print("Prepared", len(key), "private review pairs. Human grading required.")
         return
     try:
-        result = assess(records, json.loads(keyfile.read_text()), json.loads(form.read_text()))
+        result = assess(
+            records,
+            json.loads(keyfile.read_text()),
+            json.loads(form.read_text()),
+            require_generator=opts.require_generator,
+        )
     except (KeyError, TypeError, ValueError) as error:
         raise SystemExit(f"Review blocked: {error}") from None
     print(json.dumps(result, indent=2))

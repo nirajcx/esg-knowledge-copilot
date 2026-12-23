@@ -3,6 +3,7 @@ import {
   Upload,
   FileText,
   Search,
+  Trash2,
   X,
   RefreshCw,
   ChevronRight,
@@ -195,11 +196,13 @@ function Library({ group, admin }: { group: Dataset; admin: boolean }) {
     try {
       const job = await api<Job>(base + "/files", data);
       tell(
-        "Saved as " +
-          job.filename +
-          " · version " +
-          job.version +
-          ". Identical files reuse the existing version.",
+        job.status === "deleted"
+          ? "Identical bytes belong to a deleted version. The source remains deleted."
+          : "Saved as " +
+              job.filename +
+              " · version " +
+              job.version +
+              ". Identical files reuse the existing version.",
       );
       form.reset();
       reload((n) => n + 1);
@@ -308,6 +311,47 @@ function Library({ group, admin }: { group: Dataset; admin: boolean }) {
             {selected.warnings.map((w, i) => (
               <p key={i}>{w}</p>
             ))}
+            {admin && selected.status !== "deleted" && (
+              <div className="my-3">
+                <button
+                  className="secondary text-red-800"
+                  onClick={async () => {
+                    if (
+                      !confirm(
+                        `Delete ${selected.filename} v${selected.version}? Passages will disappear from search/chat and dependent model versions will be auto-retired or cancelled.`,
+                      )
+                    )
+                      return;
+                    try {
+                      const res = await api<{
+                        retired_runs: string[];
+                        cancelled_runs: string[];
+                        unlinked_release: boolean;
+                      }>(
+                        "/api/files/" +
+                          selected.id +
+                          "?reason=Removed%20by%20administrator",
+                        undefined,
+                        "DELETE",
+                      );
+                      dialog.current?.close();
+                      tell(
+                        `Deleted v${selected.version}. Retired ${res.retired_runs.length} run(s), cancelled ${res.cancelled_runs.length} run(s)` +
+                          (res.unlinked_release
+                            ? ", and cleared the active release."
+                            : "."),
+                      );
+                      reload((n) => n + 1);
+                    } catch (err) {
+                      warn(problem(err));
+                    }
+                  }}
+                >
+                  <Trash2 size={15} />
+                  Delete version
+                </button>
+              </div>
+            )}
             {selected.status === "ready" && (
               <form
                 key={selected.id}

@@ -21,7 +21,10 @@ def indexed(rows, expected):
 
 
 def valid_labels(call):
-    evidence = call["prompt"][-1]["content"].partition("\n\nQuestion:")[0]
+    prompt = call.get("prompt")
+    if not prompt:
+        return False
+    evidence = prompt[-1]["content"].partition("\n\nQuestion:")[0]
     available = set(re.findall(r"(?m)^\[(S[1-9]\d*)\] record \(\d+\):", evidence))
     draft = call.get("draft", "")
     cited = set(TAG.findall(draft))

@@ -1,6 +1,7 @@
-"""Administrator-only training preparation, offline handoff and result registry."""
+"""Administrator-only training preparation, offline handoff, evaluation gates and releases."""
 
 import hashlib
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
@@ -8,13 +9,15 @@ from fastapi import APIRouter, HTTPException, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select, text
 
-from backend.app.api.auth import DB, Admin, audit
+from backend.app.api.auth import DB, Admin, User, audit
 from backend.app.db.access import visible_datasets
-from backend.app.db.models import Dataset, Studio, TrainingRun
+from backend.app.db.models import ActiveRelease, CandidateEvaluation, Dataset, Studio, TrainingRun
+from backend.app.services import releases as release_service
 from backend.app.services import studio as service
 from backend.app.services.document_processing.examples import question_key
 
 router = APIRouter(prefix="/api/studio/{dataset_id}", tags=["training studio"])
+releases_router = APIRouter(prefix="/api", tags=["releases"])
 
 
 class Input(BaseModel):
@@ -47,6 +50,24 @@ class Report(Input):
     losses: list[float] = Field(min_length=1, max_length=200)
     gpu: Literal["T4", "L4"]
     seconds: float = Field(gt=0, allow_inf_nan=False)
+    eval_loss: float | None = Field(default=None, ge=0, lt=1000, allow_inf_nan=False)
+    peak_vram_gib: float | None = Field(default=None, gt=0, lt=200, allow_inf_nan=False)
+    resumed_from_step: int | None = Field(default=None, ge=0, le=200)
+
+
+class GradeSubmission(Input):
+    review: list[dict] = Field(min_length=1, max_length=release_service.MAX_EVAL_CASES)
+    notes: str | None = Field(default=None, max_length=500)
+
+
+class PublishRequest(Input):
+    reason: str = Field(min_length=5, max_length=300)
+    override_reason: str | None = Field(default=None, max_length=500)
+
+
+class RollbackRequest(Input):
+    reason: str = Field(min_length=5, max_length=300)
+    target_run_id: UUID | None = None
 
 
 def workspace(db, user, key, *, optional=False):
@@ -71,8 +92,23 @@ def runs(key):
     )
 
 
-def summary(run):
+def eval_summary(ev: CandidateEvaluation):
     return {
+        "id": ev.id,
+        "run_id": ev.run_id,
+        "baseline_run_id": ev.baseline_run_id,
+        "independent_set_sha256": ev.independent_set_sha256,
+        "cases_count": ev.cases_count,
+        "generator_calls": ev.generator_calls,
+        "status": ev.status,
+        "result": ev.result,
+        "created_at": ev.created_at,
+        "graded_at": ev.graded_at,
+    }
+
+
+def summary(run, *, lineage=None, evaluations=None):
+    data = {
         field: getattr(run, field)
         for field in (
             "id",
@@ -84,18 +120,42 @@ def summary(run):
             "events",
             "created_at",
             "report",
+            "evaluation",
         )
     }
+    if lineage is not None:
+        data["lineage"] = lineage
+    if evaluations is not None:
+        data["evaluations"] = evaluations
+    return data
 
 
 @router.get("")
 def overview(dataset_id: UUID, db: DB, user: Admin):
     studio = workspace(db, user, dataset_id, optional=True)
+    eval_rows = db.scalars(
+        select(CandidateEvaluation)
+        .where(CandidateEvaluation.dataset_id == dataset_id)
+        .order_by(CandidateEvaluation.created_at.desc())
+    ).all()
+    by_run: dict[UUID, list[dict]] = {}
+    for ev in eval_rows:
+        by_run.setdefault(ev.run_id, []).append(eval_summary(ev))
+    run_rows = db.scalars(runs(dataset_id)).all()
+    release = db.get(ActiveRelease, dataset_id)
     return dict(
         revision=studio.revision if studio else 0,
         reserved=len(studio.reserved) if studio else 0,
         examples=studio.examples if studio else [],
-        runs=[summary(run) for run in db.scalars(runs(dataset_id))],
+        release=release_service.release_summary(release),
+        runs=[
+            summary(
+                run,
+                lineage=release_service.lineage_status(db, run),
+                evaluations=by_run.get(run.id, []),
+            )
+            for run in run_rows
+        ],
     )
 
 
@@ -250,6 +310,30 @@ def record(db, request, user, run, status):
     audit(db, request, user, "studio." + status, run.id)
 
 
+@router.post("/runs/{run_id}/publish")
+def publish(
+    dataset_id: UUID,
+    run_id: UUID,
+    body: PublishRequest,
+    request: Request,
+    db: DB,
+    user: Admin,
+):
+    studio, run = lookup(db, user, dataset_id, run_id)
+    override = release_service.verify_publish_gate(run, body.override_reason)
+    release = release_service.promote(
+        db,
+        studio,
+        user,
+        run,
+        body.reason,
+        action="publish",
+        override_reason=override,
+    )
+    audit(db, request, user, "studio.publish", run.id)
+    return {"run": summary(run), "release": release_service.release_summary(release)}
+
+
 @router.post("/runs/{run_id}/{action}")
 def transition(
     dataset_id: UUID,
@@ -260,6 +344,8 @@ def transition(
     user: Admin,
 ):
     studio, run = lookup(db, user, dataset_id, run_id)
+    if action == "retire" and run.status == "published":
+        raise HTTPException(409, "Roll back before retiring a published version.")
     if action == "retire" and run.status == "candidate":
         record(db, request, user, run, "retired")
     elif action == "cancel" and run.status in ("queued", "exported"):
@@ -276,6 +362,135 @@ def transition(
     else:
         raise HTTPException(409, "Invalid run transition")
     return summary(run)
+
+
+@router.post("/runs/{run_id}/evaluations/files")
+def create_evaluation(
+    dataset_id: UUID,
+    run_id: UUID,
+    file: UploadFile,
+    request: Request,
+    db: DB,
+    user: Admin,
+):
+    studio, run = lookup(db, user, dataset_id, run_id)
+    if run.status not in ("candidate", "published"):
+        raise HTTPException(409, "Register a complete candidate before evaluating.")
+    raw = file.file.read(release_service.MAX_EVAL_BYTES + 1)
+    prepared = release_service.prepare_evaluation(raw)
+    if prepared["baseline_run_id"]:
+        baseline = db.scalar(runs(dataset_id).where(TrainingRun.id == prepared["baseline_run_id"]))
+        if baseline and baseline.id == run.id:
+            raise HTTPException(422, "Baseline must be a different run.")
+        if not baseline:
+            raise HTTPException(404, "Baseline run not found in this dataset.")
+    ev = CandidateEvaluation(
+        tenant_id=user.tenant_id,
+        dataset_id=dataset_id,
+        owner_id=user.id,
+        run_id=run.id,
+        **prepared,
+    )
+    db.add(ev)
+    db.flush()
+    run.events = [*run.events, service.event(user, f"evaluation prepared · {ev.cases_count} cases")]
+    audit(db, request, user, "studio.eval.prepare", ev.id)
+    return {**eval_summary(ev), "blind_packet": ev.blind_packet}
+
+
+@router.get("/runs/{run_id}/evaluations/{eval_id}")
+def get_evaluation(dataset_id: UUID, run_id: UUID, eval_id: UUID, db: DB, user: Admin):
+    lookup(db, user, dataset_id, run_id)
+    ev = db.scalar(
+        select(CandidateEvaluation).where(
+            CandidateEvaluation.id == eval_id,
+            CandidateEvaluation.dataset_id == dataset_id,
+            CandidateEvaluation.run_id == run_id,
+        )
+    )
+    if not ev:
+        raise HTTPException(404, "Evaluation not found")
+    return {**eval_summary(ev), "blind_packet": ev.blind_packet}
+
+
+@router.post("/runs/{run_id}/evaluations/{eval_id}/grades")
+def grade_evaluation(
+    dataset_id: UUID,
+    run_id: UUID,
+    eval_id: UUID,
+    body: GradeSubmission,
+    request: Request,
+    db: DB,
+    user: Admin,
+):
+    _, run = lookup(db, user, dataset_id, run_id)
+    ev = db.scalar(
+        select(CandidateEvaluation).where(
+            CandidateEvaluation.id == eval_id,
+            CandidateEvaluation.dataset_id == dataset_id,
+            CandidateEvaluation.run_id == run_id,
+        )
+    )
+    if not ev:
+        raise HTTPException(404, "Evaluation not found")
+    if ev.status == "graded":
+        raise HTTPException(409, "Evaluation already graded.")
+    result = release_service.evaluate_submission(ev, body.review, user, notes=body.notes)
+    ev.status = "graded"
+    ev.result = result
+    ev.graded_by = user.id
+    ev.graded_at = datetime.now(UTC)
+    run.evaluation = result
+    status_note = "passed" if result["review_passed"] else ",".join(result["blocker_codes"])
+    run.events = [*run.events, service.event(user, f"evaluation graded · {status_note}")]
+    audit(db, request, user, "studio.eval.grade", ev.id)
+    return eval_summary(ev)
+
+
+@router.post("/rollback")
+def rollback(
+    dataset_id: UUID,
+    body: RollbackRequest,
+    request: Request,
+    db: DB,
+    user: Admin,
+):
+    studio = workspace(db, user, dataset_id)
+    release = db.get(ActiveRelease, dataset_id)
+    if not release or not release.run_id:
+        raise HTTPException(409, "No active release to roll back.")
+    target_id = body.target_run_id or release.previous_run_id
+    if not target_id:
+        raise HTTPException(409, "No previous version recorded for rollback.")
+    target = db.scalar(runs(dataset_id).where(TrainingRun.id == target_id))
+    if not target or target.status != "candidate" or not target.report:
+        raise HTTPException(409, "Rollback target is unavailable or retired.")
+    # Only restore a previously approved version under the same evaluation.
+    approval = next(
+        (
+            entry
+            for entry in reversed(release.history)
+            if entry.get("action") == "publish" and entry.get("to_run_id") == str(target.id)
+        ),
+        None,
+    )
+    if (
+        not approval
+        or not target.evaluation
+        or not approval.get("evaluation_id")
+        or (approval["evaluation_id"] != target.evaluation.get("evaluation_id"))
+    ):
+        raise HTTPException(409, "Publish this candidate through its current evaluation first.")
+    release_service.verify_publish_gate(target, approval.get("override_reason"))
+    updated = release_service.promote(db, studio, user, target, body.reason, action="rollback")
+    audit(db, request, user, "studio.rollback", target.id)
+    return {"run": summary(target), "release": release_service.release_summary(updated)}
+
+
+@releases_router.get("/releases")
+def list_releases(db: DB, user: User):
+    """Active published version metadata for datasets the caller can read."""
+    return release_service.active_release_labels(db, user)
 
 
 @router.post("/runs/{run_id}/result/files")

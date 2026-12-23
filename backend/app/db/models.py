@@ -69,7 +69,7 @@ class SourceFile(Base):
         UniqueConstraint("tenant_id", "id"),
         UniqueConstraint("tenant_id", "dataset_id", "sha256"),
         UniqueConstraint("tenant_id", "dataset_id", "version"),
-        CheckConstraint("status IN ('queued','processing','ready','failed')"),
+        CheckConstraint("status IN ('queued','processing','ready','failed','deleted')"),
         Index("ix_jobs_due", "status", "available_at"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -194,7 +194,10 @@ class TrainingRun(Base):
         ForeignKeyConstraint(["tenant_id", "dataset_id"], ["datasets.tenant_id", "datasets.id"]),
         ForeignKeyConstraint(["tenant_id", "owner_id"], ["accounts.tenant_id", "accounts.id"]),
         UniqueConstraint("dataset_id", "version"),
-        CheckConstraint("status IN ('queued','exported','cancelled','candidate','retired')"),
+        UniqueConstraint("tenant_id", "dataset_id", "id", name="uq_training_runs_scope"),
+        CheckConstraint(
+            "status IN ('queued','exported','cancelled','candidate','published','retired')"
+        ),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
     tenant_id: Mapped[UUID]
@@ -206,5 +209,71 @@ class TrainingRun(Base):
     settings: Mapped[dict] = mapped_column(JSONB)
     status: Mapped[str]
     report: Mapped[dict | None] = mapped_column(JSONB)
+    evaluation: Mapped[dict | None] = mapped_column(JSONB)
     events: Mapped[list[dict]] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CandidateEvaluation(Base):
+    """Blinded independent A/B evaluation packet and gate result for one candidate run."""
+
+    __tablename__ = "candidate_evaluations"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "dataset_id"], ["datasets.tenant_id", "datasets.id"]),
+        ForeignKeyConstraint(["tenant_id", "owner_id"], ["accounts.tenant_id", "accounts.id"]),
+        ForeignKeyConstraint(["tenant_id", "graded_by"], ["accounts.tenant_id", "accounts.id"]),
+        ForeignKeyConstraint(
+            ["tenant_id", "dataset_id", "run_id"],
+            ["training_runs.tenant_id", "training_runs.dataset_id", "training_runs.id"],
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "dataset_id", "baseline_run_id"],
+            ["training_runs.tenant_id", "training_runs.dataset_id", "training_runs.id"],
+        ),
+        CheckConstraint("status IN ('pending','graded')"),
+        Index("ix_candidate_evals_run", "tenant_id", "dataset_id", "run_id", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    dataset_id: Mapped[UUID]
+    owner_id: Mapped[UUID]
+    run_id: Mapped[UUID]
+    baseline_run_id: Mapped[UUID | None]
+    independent_set_sha256: Mapped[str]
+    cases_count: Mapped[int]
+    generator_calls: Mapped[int]
+    blind_packet: Mapped[list[dict]] = mapped_column(JSONB)
+    answer_key: Mapped[dict] = mapped_column(JSONB, deferred=True)
+    records: Mapped[dict] = mapped_column(JSONB, deferred=True)
+    status: Mapped[str] = mapped_column(default="pending")
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    graded_by: Mapped[UUID | None]
+    graded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class ActiveRelease(Base):
+    """Active published adapter pointer and rollback target for one dataset boundary."""
+
+    __tablename__ = "active_releases"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id", "dataset_id"], ["datasets.tenant_id", "datasets.id"]),
+        ForeignKeyConstraint(["tenant_id", "updated_by"], ["accounts.tenant_id", "accounts.id"]),
+        ForeignKeyConstraint(
+            ["tenant_id", "dataset_id", "run_id"],
+            ["training_runs.tenant_id", "training_runs.dataset_id", "training_runs.id"],
+        ),
+        ForeignKeyConstraint(
+            ["tenant_id", "dataset_id", "previous_run_id"],
+            ["training_runs.tenant_id", "training_runs.dataset_id", "training_runs.id"],
+        ),
+    )
+    dataset_id: Mapped[UUID] = mapped_column(primary_key=True)
+    tenant_id: Mapped[UUID]
+    run_id: Mapped[UUID | None]
+    previous_run_id: Mapped[UUID | None]
+    updated_by: Mapped[UUID]
+    reason: Mapped[str]
+    release_meta: Mapped[dict | None] = mapped_column(JSONB)
+    history: Mapped[list[dict]] = mapped_column(JSONB, default=list)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

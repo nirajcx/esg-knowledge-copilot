@@ -34,7 +34,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.middleware("http")
     async def boundary(request: Request, call_next):
         request.state.request_id = uuid4()
-        limit = MAX_BYTES + 16384 if request.url.path.endswith("/files") else 8192
+        if request.url.path.endswith("/evaluations/files"):
+            limit = 256 * 1024 + 16384
+        elif request.url.path.endswith("/files"):
+            limit = MAX_BYTES + 16384
+        elif request.url.path.endswith("/grades"):
+            limit = 128 * 1024
+        else:
+            limit = 8192
         size = request.headers.get("content-length", "")
         if request.method == "POST" and (
             "transfer-encoding" in request.headers or not size.isdecimal()
@@ -71,4 +78,5 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chat.router)
     app.include_router(conversations.router)
     app.include_router(studio.router)
+    app.include_router(studio.releases_router)
     return app
