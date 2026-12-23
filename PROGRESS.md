@@ -176,3 +176,9 @@ The [16-case register](problems_and_ans.md) tracks the issues behind the move fr
 The offline PostgreSQL, BGE and MPS suite passed 250 tests with one browser skip. After the queued-grade guard change the nine evaluation gate tests passed. Default pytest passed 228 with 23 skipped. Ruff passed on 139 files, Alembic reported 0007 head without drift and TypeScript and the production build passed. Chrome separately passed in 70.07 seconds after mobile layout, baseline and pacing fixes. The synthetic selector check does not establish tenant answer quality.
 
 Pending work includes the automatic three-model comparison runner, human grading, generator support improvements, dependency scanning and authorized delivery.
+
+## Automatic Studio comparison execution, 24 December 2026
+
+- [Runner](backend/app/services/eval_runner.py) executes local comparisons after complete candidate registration when inference is enabled. Studio provides manual retry and post-grade diagnostics. Migration 0008 applied with zero drift.
+- Ruff passed on 141 files. Default pytest passed 228 with 23 skipped. Offline PostgreSQL, BGE and Apple MPS passed 250 with one browser skip in 167.31s, including a real inference smoke check on synthetic adapters. Frontend type check and build passed. UI returned 200 and unauthenticated comparison returned 401.
+- Pending work includes independent grading, domain evaluation of real tenant artifacts, broader labeled questions and durable recovery across restarts. No model training ran.

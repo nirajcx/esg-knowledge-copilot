@@ -69,6 +69,11 @@ type EvaluationResult = {
   first_publication?: boolean;
   evaluation_source?: string;
   execution_completed?: boolean;
+  execution_error?: string;
+  comparison?: Record<
+    string,
+    { calls: number; seconds: number; statuses: Record<string, number> }
+  >;
   self_reported?: boolean;
   trust_level?: string;
   cases_count: number;
@@ -1039,6 +1044,9 @@ function Version({
     "synthetic_demo" | "production_admin"
   >("production_admin");
   const gate = run.evaluation;
+  const local = run.evaluations?.find(
+    (e) => e.result?.evaluation_source === "auto_local",
+  );
   const pendingEval = run.evaluations?.find(
     (e) =>
       e.status === "pending" &&
@@ -1222,6 +1230,43 @@ function Version({
       {["candidate", "published"].includes(run.status) && (
         <div className="mt-5 border-t border-gray-200 pt-4">
           <h4>Independent evaluation &amp; release gate</h4>
+          {run.status === "candidate" && (
+            <div>
+              {local?.status === "pending" && (
+                <p>
+                  Local comparison ·{" "}
+                  {local.result?.execution_completed
+                    ? "Ready for blinded review"
+                    : local.result?.execution_error ||
+                      "Awaiting results. Refresh Studio to check progress."}
+                </p>
+              )}
+              <button
+                className="secondary"
+                type="button"
+                onClick={() =>
+                  mutate(
+                    base + "compare",
+                    {},
+                    "Comparison requested against the active baseline. Refresh Studio to check results.",
+                  )
+                }
+              >
+                Run local comparison
+              </button>
+            </div>
+          )}
+          {gate?.comparison &&
+            Object.entries(gate.comparison).map(([name, stats]) => (
+              <p key={name}>
+                {name} · {stats.calls} generator calls ·{" "}
+                {stats.seconds.toFixed(2)} s ·{" "}
+                {Object.entries(stats.statuses)
+                  .map(([status, n]) => status + " " + n)
+                  .join(", ")}
+              </p>
+            ))}
+
           {gate ? (
             <div className="mb-3">
               <p>

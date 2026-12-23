@@ -92,3 +92,9 @@ For each incident record the date, symptom, root cause, change, synthetic counte
 
 - Queued comparisons could be graded before inference. Studio hides the placeholder form and the API returns 409. The execution worker is still pending.
 - The browser fixture omitted the active baseline for version two. It now uses the first run ID. Mobile controls can shrink to fit, and the test respects the per-user rate limit.
+
+## Automatic model comparison, 24 December 2026
+
+- **Issue.** The registration hook queued empty A/B forms. Reviewers had no locally measured outputs.
+- **Fix.** Run the base, published version when present and candidate with identical evidence. Verify claims and persist results before enabling grading. Keep manual imports separate.
+- **Recovery.** Enable offline inference, refresh Studio and use Run local comparison after interruption. Missing or stale artifacts require correction first. The database rejects duplicate execution through row locking and completed-job checks.

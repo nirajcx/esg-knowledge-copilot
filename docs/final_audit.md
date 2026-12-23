@@ -31,7 +31,7 @@
 
 1. **Per-sentence citation training (SFT v2):** `15/18` Stage B drafts on the 18-case regression benchmark omitted inline citations on non-final sentences.
 2. **Independent human grading:** Complete the blinded forms (`0/100` on 50-case, `0/36` on 18-case) and create a fresh untouched holdout.
-3. **Background evaluation runner:** Automatically execute `base` / `published` / `candidate` inference asynchronously instead of leaving auto-created evaluations in `pending` state awaiting runner execution.
+3. **Background evaluation runner.** Local execution is implemented. Durable scheduling and recovery across restarts remain open.
 4. **Browser follow-up.** Verify a real tenant reply in the Answer trace panel. The synthetic browser workflow exercises model selection.
 5. **Production scale:** Move lexical indexing to ingestion, add Redis rate limits, TLS/OIDC/MFA, CI CVE/SBOM scanning, antivirus/sandboxed parsers, batched GPU serving, and physical blob purge/crypto-shredding.
 
@@ -85,7 +85,7 @@ Loopback development build only. No compliance certification or external penetra
 
 ## 9. Submission Readiness Recommendation
 
-**Ready for technical review.** Automatic comparison execution, independent grading and private delivery remain open. Do **not** claim production readiness or unverified model accuracy.
+**Ready for technical review.** Independent grading and private delivery remain open. Do **not** claim production readiness or unverified model accuracy.
 
 ## 10. Local follow-up
 

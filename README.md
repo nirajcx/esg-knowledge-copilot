@@ -93,7 +93,7 @@ See the [security review](SECURITY.md) for trust boundaries, current controls an
 
 **Mocked.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer and persists verified adapter weights in the local immutable store (`data/tenant_adapters/`). When inference is enabled and the artifact verifies, `serving_mode` reports `lora_on_demand` / `tenant_adapter`; otherwise it reports `registry_only_extractive` or `fallback_extractive` with `fallback_reason`. Only accepted generated text receives a generator `model_version`.
 
-**Missing.** Independent human grading on the blinded forms, [hosted multi-tenant capacity validation](SCALING.md), automatic execution of queued model comparisons and physical data purge remain open.
+**Missing.** Independent human grading on the blinded forms, [hosted multi-tenant capacity validation](SCALING.md), durable recovery of interrupted comparisons and physical data purge remain open.
 
 ### Release API examples
 
@@ -107,3 +107,7 @@ Use the bearer token from the API walkthrough. Examples show selected fields onl
 | DELETE `/api/files/{file_id}` | None | `{"status":"deleted","retired_runs":[],"cancelled_runs":[],"unlinked_release":false,"rejected_drafts":0}` |
 
 Only authorized admins can mutate releases or delete sources. Deletion hides passages, rejects affected drafts, cancels open handoffs and retires dependent candidates and releases. Unrelated versions survive. If the active version is affected the registry clears without automatic failover. Publish a valid surviving candidate explicitly. Identical bytes in the same dataset return the deleted record with HTTP 200 even under a new filename. Bytes and audit records remain on disk.
+
+### Automatic candidate comparison
+
+Apply migration 0008 and enable offline inference before registering a candidate. See the [Studio runner guide](docs/training_studio.md#run-automatic-comparisons-locally) for setup, retry and grading. The API compares the unadapted base, current release if present and candidate on the same dataset evidence. Publication still requires review.

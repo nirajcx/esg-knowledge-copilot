@@ -199,6 +199,7 @@ def evaluate_submission(
         "self_reported": self_reported,
         "trust_level": "self_reported_import" if self_reported else "measured_local",
         "lineage": existing_result.get("lineage"),
+        "comparison": existing_result.get("comparison"),
         "scores": outcome["scores"],
         "generator_calls": outcome["generator_calls"],
         "generator_coverage": outcome["generator_coverage"],

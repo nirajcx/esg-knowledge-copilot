@@ -1,6 +1,6 @@
 # Training Studio
 
-Sign in as an administrator and open [Training Studio](http://127.0.0.1:3000/#studio). Start the API, worker and Next.js as described in the [README](../README.md). Apply migrations through 0007 with `uv run --locked alembic upgrade head` on an existing installation.
+Sign in as an administrator and open [Training Studio](http://127.0.0.1:3000/#studio). Start the API, worker and Next.js as described in the [README](../README.md). Apply migrations through 0008 with `uv run --locked alembic upgrade head` on an existing installation.
 
 ## Prepare and review
 
@@ -49,3 +49,14 @@ Apply migration `0006` (`uv run --locked alembic upgrade head`) to enable blinde
 The normalized blind form is limited to 124 KiB to leave space for grades and notes in the 128 KiB POST. Reduce oversized packs before grading. Keep candidate and baseline identities out of free text, case IDs and filenames. Use separate people for preparation and grading. The application cannot enforce reviewer independence or authenticate supplied calls, source checks or external artifacts. A graded re-evaluation updates the run but does not automatically withdraw an active pointer. Review any failure promptly. Legacy history without an evaluation ID cannot authorize rollback.
 
 Deletion clears affected pointers without silently activating another version. The same bytes return the deleted record. To review a new revision use genuinely revised evidence. Physical retention and access to earlier downloads require separate controls.
+
+## Run automatic comparisons locally
+
+Apply migration 0008 with `uv run --locked alembic upgrade head`. Start the API with `ESG_ENABLE_INFERENCE=true uv run --offline --locked --group inference python -m scripts.serve` on a compatible Mac with the pinned offline assets. Enable embeddings separately if configured. This runs inference only.
+
+1. Reserve answerable prose questions for a dataset before preparing examples. The existing reservation format stores normalized question keys. The runner uses those keys as prompts and expects an answered status. Use a separately labeled evaluation pack for negative, clarification or calculation cases.
+2. Register a complete verified candidate. After the transaction commits, the API starts a local background task. The ordinary inference-disabled server leaves the job pending. After enabling inference, use **Run local comparison** under Runs & versions for a pending job, an interrupted attempt or a changed baseline. The authenticated route is `POST /api/studio/{dataset_id}/runs/{run_id}/compare`. HTTP 202 acknowledges scheduling.
+3. Refresh Studio. Each question uses one set of authorized passages limited to the candidate dataset. The runner bypasses direct fact and calculator shortcuts. It disables adapters for the base arm and loads each verified adapter under the inference lock. With no published model, base is the baseline. Otherwise the published version is the grading baseline and base is a separate diagnostic arm. Retrieval misses can yield zero model calls.
+4. Grade the shuffled baseline and candidate responses only after execution completes. After grading, Studio shows call counts, status counts and elapsed inference seconds by arm. Base diagnostics do not receive separate human scores on later releases. These measurements do not establish factual accuracy. No grades, overrides or publications are generated automatically.
+
+The API uses the requesting admin's RLS identity and a row lock to prevent overlapping duplicate jobs. It rechecks lineage, active baseline, checksums and retrieved quotes before saving. A failed attempt leaves no partial measurement and can be retried. The local task holds a database connection during comparison. Process restarts require manual retry. This is a laptop implementation, without a distributed worker or automatic restart recovery.

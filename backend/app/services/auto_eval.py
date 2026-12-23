@@ -128,6 +128,7 @@ def maybe_create_auto_evaluation(
             CandidateEvaluation.dataset_id == run.dataset_id,
             CandidateEvaluation.run_id == run.id,
             CandidateEvaluation.baseline_run_id == baseline_id,
+            CandidateEvaluation.result["evaluation_source"].astext == "auto_local",
         )
     )
     if existing is not None:

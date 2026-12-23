@@ -188,6 +188,14 @@ class AdapterManager:
         except AdapterStoreError as exc:
             raise AdapterUnavailableError(str(exc), code=exc.code) from exc
 
+    def generate_base(self, messages: list[dict]) -> str:
+        """Disable all PEFT weights only while holding the shared inference lock."""
+        with self._lock:
+            backend = self._ensure_backend()
+            backend.set_adapter(SHARED_ADAPTER_NAME)
+            with backend.model.disable_adapter():
+                return backend.generate(messages)
+
     def generate_shared(self, messages: list[dict], *, blocking: bool = False) -> str:
         """Generate with the pinned shared Stage B adapter."""
         if not self._lock.acquire(blocking=blocking):

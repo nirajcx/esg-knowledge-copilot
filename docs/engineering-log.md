@@ -467,3 +467,11 @@ Live registry labels could outlast group access in history. New turns omit them 
 Studio exposed queued comparison placeholders as gradeable answers. The API now rejects grades until execution completes and the browser excludes unexecuted jobs from grading. Imported results remain self-reported. Automatic job creation does not run inference.
 
 The browser release fixture now supplies the prior published ID. The model selector exposed a mobile width regression. The composer constrains its flex children and the workflow checks the 390 px viewport. A long synthetic session could also trigger the user rate limit, so the test allows a window to expire without changing application limits.
+
+## Local evaluation runner, 24 December 2026
+
+**Problem.** Registration created a review shell without running a model. A manually supplied call count could not prove local execution.
+
+**Implementation.** The post-registration task uses a fresh API transaction with actor-scoped RLS. It claims one evaluation using a row lock, retrieves candidate-dataset prose once per question, runs the unadapted model and verified adapters, then rechecks release lineage and evidence under the Studio lock. Migration 0008 grants update access to the three output columns. Failures roll back measurement writes and leave a retryable job. A/B responses stay blinded until grading. Base is the first baseline and later a diagnostic arm.
+
+**Verification boundary.** The integration fixture exercises identical prompts, role checks, retry after failure, duplicate prevention, grading and optional real Apple MPS inference with synthetic weights. The smoke check demonstrates execution only. No human grades or domain accuracy results are implied. The runner uses normalized answerable questions, expects prose evidence and needs manual retry after process interruption. See [Studio](training_studio.md#run-automatic-comparisons-locally).

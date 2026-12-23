@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, UploadFile
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import select, text
 
@@ -17,6 +17,7 @@ from backend.app.services import auto_eval as auto_eval_service
 from backend.app.services import releases as release_service
 from backend.app.services import studio as service
 from backend.app.services.document_processing.examples import question_key
+from backend.app.services.eval_runner import run_comparison
 
 router = APIRouter(prefix="/api/studio/{dataset_id}", tags=["training studio"])
 releases_router = APIRouter(prefix="/api", tags=["releases"])
@@ -96,6 +97,9 @@ def runs(key):
 
 
 def eval_summary(ev: CandidateEvaluation):
+    result = dict(ev.result or {})
+    if ev.status == "pending":
+        result.pop("comparison", None)
     return {
         "id": ev.id,
         "run_id": ev.run_id,
@@ -104,7 +108,7 @@ def eval_summary(ev: CandidateEvaluation):
         "cases_count": ev.cases_count,
         "generator_calls": ev.generator_calls,
         "status": ev.status,
-        "result": ev.result,
+        "result": result or None,
         "created_at": ev.created_at,
         "graded_at": ev.graded_at,
     }
@@ -348,6 +352,29 @@ def publish(
     return {"run": summary(run), "release": release_service.release_summary(release)}
 
 
+@router.post("/runs/{run_id}/compare", status_code=202)
+def compare(
+    dataset_id: UUID,
+    run_id: UUID,
+    request: Request,
+    db: DB,
+    user: Admin,
+    background: BackgroundTasks,
+):
+    studio, run = lookup(db, user, dataset_id, run_id)
+    settings = request.app.state.settings
+    if not settings.enable_inference:
+        raise HTTPException(503, "Enable local inference to run comparisons.")
+    job = auto_eval_service.maybe_create_auto_evaluation(
+        db, studio, run, user, store_root=settings.adapter_store_dir or None
+    )
+    if not job or job.status != "pending" or job.result.get("execution_completed"):
+        raise HTTPException(409, "No runnable comparison for this release and candidate.")
+    audit(db, request, user, "studio.compare", job.id)
+    background.add_task(run_comparison, request.app.state, user.id, job.id)
+    return {"id": job.id}
+
+
 @router.post("/runs/{run_id}/{action}")
 def transition(
     dataset_id: UUID,
@@ -543,6 +570,7 @@ def list_models(request: Request, db: DB, user: User):
 
 @router.post("/runs/{run_id}/result/files")
 def register(
+    background: BackgroundTasks,
     dataset_id: UUID,
     run_id: UUID,
     report: UploadFile,
@@ -602,13 +630,15 @@ def register(
     if len(result.losses) == run.settings["steps"]:
         record(db, request, user, run, "candidate")
         studio_ws = db.get(Studio, dataset_id)
-        auto_eval_service.maybe_create_auto_evaluation(
+        job = auto_eval_service.maybe_create_auto_evaluation(
             db,
             studio_ws,
             run,
             user,
             store_root=request.app.state.settings.adapter_store_dir or None,
         )
+        if job and request.app.state.settings.enable_inference:
+            background.add_task(run_comparison, request.app.state, user.id, job.id)
     else:
         run.events = [
             *run.events,

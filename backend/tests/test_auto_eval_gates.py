@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import os
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -131,6 +132,7 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
     monkeypatch.setattr(studio, "reserved_keys", lambda: {"original case"})
     client, owner, worker, _ = platform
     client.app.state.settings.adapter_store_dir = str(tmp_path)
+    monkeypatch.setattr(client.app.state.settings, "enable_inference", False)
 
     admin = signin(platform)
     staff = signin(platform, "northwind.analyst")
@@ -143,7 +145,11 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
         files={"file": ("policy.txt", "Annual emission reports are reviewed by Finance.")},
     ).json()
     assert run_one(worker)
-    client.post(url + "/reserve", headers=admin, json={"questions": ["Who signs off audits?"]})
+    client.post(
+        url + "/reserve",
+        headers=admin,
+        json={"questions": ["Who reviews annual emission reports?"]},
+    )
     client.post(url + "/generate/" + job["id"], headers=admin)
     state = client.get(url, headers=admin).json()
     draft = state["examples"][0]
@@ -216,6 +222,29 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
         json={"review": _grade(ev_detail["blind_packet"])},
     )
     assert response.status_code == 409
+
+    retry = f"{url}/runs/{v1['id']}/compare"
+    assert client.post(retry, headers=staff).status_code == 403
+    assert client.post(retry, headers=admin).status_code == 503
+    with monkeypatch.context() as patch:
+        patch.setattr(client.app.state.settings, "enable_inference", True)
+
+        def unavailable(messages):
+            raise RuntimeError("private details")
+
+        patch.setattr(client.app.state.adapter_manager, "generate_base", unavailable)
+        assert client.post(retry, headers=admin).status_code == 202
+        job = client.get(url, headers=admin).json()["runs"][0]["evaluations"][0]
+        assert job["result"]["execution_error"] == "comparison_failed"
+        assert "private details" not in json.dumps(job)
+        patch.setattr(client.app.state.adapter_manager, "generate_base", lambda m: "Unknown")
+        patch.setattr(
+            client.app.state.adapter_manager, "generate_tenant", lambda *a, **kw: "Unknown"
+        )
+        assert client.post(retry, headers=admin).status_code == 202
+        job = client.get(url, headers=admin).json()["runs"][0]["evaluations"][0]
+        assert job["result"]["execution_completed"]
+        assert job["generator_calls"] == 1
 
     # Staff cannot read evaluations (403).
     assert (
@@ -299,3 +328,48 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
     )
     assert pub_v2.status_code == 200, pub_v2.text
     assert pub_v2.json()["release"]["history"][-1]["override_kind"] == "synthetic_demo"
+
+    calls = []
+
+    class SyntheticManager:
+        def generate_base(self, messages):
+            calls.append(("base", messages))
+            return "Annual emission reports are reviewed by Finance. [S1]"
+
+        def generate_tenant(self, key, messages, **kwargs):
+            calls.append((key.run_id, messages))
+            return "Annual emission reports are reviewed by Finance. [S1]"
+
+    real_manager = client.app.state.adapter_manager
+    client.app.state.adapter_manager = SyntheticManager()
+    monkeypatch.setattr(client.app.state.settings, "enable_inference", True)
+    try:
+        v3 = make_candidate(3)
+    finally:
+        client.app.state.adapter_manager = real_manager
+    path = f"{url}/runs/{v3['id']}"
+    assert [name for name, _ in calls] == ["base", v2["id"], v3["id"]]
+    assert calls[0][1] == calls[1][1] == calls[2][1]
+    overview = client.get(url, headers=admin).json()
+    auto = next(r for r in overview["runs"] if r["id"] == v3["id"])["evaluations"][0]
+    assert auto["result"]["execution_completed"]
+    assert "comparison" not in auto["result"]
+    detail = path + "/evaluations/" + auto["id"]
+    packet = client.get(detail, headers=admin).json()["blind_packet"]
+    assert packet[0]["answers"]["A"]["status"] == "answered"
+    assert client.post(path + "/compare", headers=admin).status_code == 409
+    result = client.post(detail + "/grades", headers=admin, json={"review": _grade(packet)}).json()[
+        "result"
+    ]
+    assert result["review_passed"] and result["comparison"]["base"]["calls"] == 1
+    assert result["trust_level"] == "measured_local"
+
+    if os.getenv("ESG_TEST_MPS") == "1":
+        # Exercise real PEFT switching with disposable synthetic weights, never training.
+        v4 = make_candidate(4)
+        state = client.get(url, headers=admin).json()
+        measured = next(r for r in state["runs"] if r["id"] == v4["id"])["evaluations"][0]
+        assert measured["result"].get("execution_completed"), measured["result"].get(
+            "execution_error"
+        )
+        assert measured["generator_calls"] == 1
