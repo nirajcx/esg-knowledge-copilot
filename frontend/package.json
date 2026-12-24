@@ -5,6 +5,7 @@
     "dev": "next dev -H 127.0.0.1",
     "build": "next build --webpack",
     "start": "next start -H 127.0.0.1",
+    "start:lan": "next start -H 0.0.0.0",
     "test": "cd .. && ESG_TEST_POSTGRES=1 ESG_TEST_WEB=1 uv run --locked pytest -q backend/tests/test_web.py",
     "check": "tsc --noEmit"
   },
