@@ -152,3 +152,7 @@ The earlier log mixed historical test totals with current release claims. We mov
 A cited sentence could match the topic while omitting the requested currency, gas, asset, location or event. The verifier now checks those details. Missing tags are a separate failure. Chat and Studio can optionally restore unique exact matches for two clauses, verify them again and disclose the correction. The [guard replay](evaluation.md#guard-replay) distinguishes the resulting system behavior from model quality.
 
 Search was constructing complete passage objects before ranking. Fetching only authorized IDs and text first reduced latency on the larger fixture. The [smaller fixture slowed down](../SCALING.md#search-after-reducing-database-reads), so the next benchmark should cover mixed tenant sizes.
+
+## Developer grading
+
+The [developer review](evaluation.md#developer-human-review) separated factual correctness from evidence support. The largest disagreement with the earlier AI assessment concerned support. Retain both assessments separately and have a second reviewer check the original evidence without seeing either set of decisions.

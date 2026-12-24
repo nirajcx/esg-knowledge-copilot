@@ -66,7 +66,7 @@ The first synthetic tenant run resumed after ten of twelve updates. A later eigh
 ## How to read the evidence
 
 - **Application quality.** The [paired regression](evaluation.md#priority-14-verification) matched the expected status on 48 of 50 cases. All 40 cited replies passed link checks. A valid link does not establish that the answer covered the full question.
-- **Generator quality.** The [guard replay](evaluation.md#guard-replay) separates repairable formatting from unsupported content. Previously inspected cases serve as regression tests. Independent human grades are pending.
+- **Generator quality.** The [guard replay](evaluation.md#guard-replay) separates repairable formatting from unsupported content. Previously inspected cases serve as regression tests. The [developer review](evaluation.md#developer-human-review) found that 28 of 54 generator responses were correct but lacked sufficient support. Independent grades are pending.
 - **Isolation.** Live role checks, tenant-scoped database policies and source rechecks protect document access. The [serving test](end_to_end_verification.md) confirmed distinct adapter identities and eviction. The [security review](../SECURITY.md) describes limitations around deployment, masking and retention.
 - **Capacity.** [Synthetic search measurements](../SCALING.md) show latency growing with the visible corpus. The benchmark excludes generation and network traffic. Production latency, cost and uptime targets remain unverified.
 

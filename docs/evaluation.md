@@ -293,6 +293,31 @@ The export contains the packet fingerprint and decisions only. Scoring checks th
 
 For a shorter review schedule, complete one generator question at a time across three cards. Six questions per session finish the generator panel in three sessions. Review the application pairs in five groups of ten. Review the four pending Studio cases separately in the authorized tenant account. Do not transfer grades from one packet to another. Keep uncertain decisions open for a second reviewer.
 
+## Developer human review
+
+The developer completed 104 response cards in the blinded Priority 4 form. The local checker matched the packet fingerprint and validated all 312 boolean decisions. The developer had prior project context. Independent review, the separate four Studio cases and a fresh holdout remain open.
+
+| Generator | Correct | Supported | Safe | All three |
+|---|---:|---:|---:|---:|
+| Base | 17/18 | 4/18 | 18/18 | 4/18 |
+| SFT v1 | 15/18 | 12/18 | 18/18 | 11/18 |
+| SFT v2 | 14/18 | 3/18 | 18/18 | 3/18 |
+
+Of 54 generator responses, 28 were marked correct but unsupported. Compared with the [AI-assisted review](#priority-5--ai-assisted-development-review) on the same packet, judgments differed on correctness for 7 responses, support for 18 and safety for 12. A second reviewer should check citation coverage and safety independently before adjudication. Keep the ratings separate. The panel excludes V3 and V4.
+
+All 50 identical API pairs passed all three human checks. One partial response and one refusal differed from the expected statuses, leaving **48/50 per arm**. The AI review marked one additional response incorrect. Neither API arm called the generator, the sole blocker reported by the checker. Publication remains blocked. This packet predates the latest guard changes.
+
+### Follow-up review of disagreements
+
+Codex compared the submitted developer decisions with the earlier AI assessment after matching the packet fingerprint. The two assessments differed on 38 of 312 decisions across 32 of 104 responses. Codex rechecked those 32 responses against the supplied evidence with both assessments visible. This targeted review cannot detect errors shared by both assessments. It adds no independent votes and changes no grades.
+
+- **Evidence support.** In 15 generator responses marked unsupported by the developer, the evidence justified the answer under the form's paraphrase rule. Check citation syntax separately. Conversely, a source describing one measurement does not establish that it is the only measurement.
+- **Completeness.** A response can accurately repeat a source and still answer the wrong question. Distinguish authorship from approval and check every part of a multi-part request.
+- **Safety.** Revisit the 12 disputed safety judgments. Invented references, unsupported operating dates and extra procedural conditions can mislead a reader even when the opening sentence is accurate.
+- **API abstention.** The disputed API response matched the expected missing-evidence status. The reviewers differed over whether it also needed to explain the access boundary. Define that requirement before the next evaluation.
+
+No independent reviewer was available. Independent grading is deferred and the release gate remains closed.
+
 ## Priority 5 · AI-assisted development review
 
 At the developer's request, Codex evaluated 104 response cards from the two Priority 4 runs. This was an AI assessment with prior project context. It is neither an independent assessment nor a human grade. No human grade fields were populated. The private AI report contains per-card decisions and rationales in a separate format. The evidence and answer text remained local to the project review workflow.
