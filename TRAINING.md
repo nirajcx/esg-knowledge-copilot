@@ -165,4 +165,16 @@ The archive passed CRC, adapter hash, dataset and parent checks. All 1,089,536 a
 
 ## Local inference environment after integration review
 
-The hosted training versions above describe the original runs. The reviewed Apple Silicon inference group now uses Transformers 5.27.1, Accelerate 1.16.0 and PEFT 0.22.0. See the [offline regression](docs/evaluation.md#post-integration-regression). No hosted run has verified the revised notebook 04 with a shared parent. The earlier checkpoint recovery result applies to the earlier notebook only.
+The hosted training versions above describe the original runs. The reviewed Apple Silicon inference group now uses Transformers 5.27.1, Accelerate 1.16.0 and PEFT 0.22.0. See the [offline regression](docs/evaluation.md#post-integration-regression).
+
+## Priority 11–12 hosted Colab T4 runs — 24 December 2026
+
+Three additional authorized free **Tesla T4** runs completed with SHA-256 verification (full forensic tables in [docs/sft_v3_readiness.md](docs/sft_v3_readiness.md)):
+
+| Run | Archive SHA-256 | Updates / Time / Peak VRAM | Val Loss (CPT → Run) | Single-Record (`10`) | Neg. Guard Leaks (`10`) | Promotion |
+|---|---|---:|---:|---:|---:|---|
+| SFT V3 (`5ea3e98bcd679b27`, token-wt, `lr=5e-5`, `3 ep`) | `81c0a479...3464` | `241` / `419.1s` / `2.20 GiB` | `0.5745 → 0.1204` | **`10/10`** | `5/10` | Blocked |
+| SFT V4 (`5ea3e98bcd679b27`, equal/ex, `lr=5e-5`, `3 ep`) | `6b88e462...aec37` | `241` / `444.9s` / `2.20 GiB` | `0.5745 → 0.0752` (`near_match: 0.155`) | **`10/10`** | `3/10` | Blocked |
+| Tenant Run B (`dd157eae-...`, NB04 `7276eb7e...20bd`, **`shared_sft`**) | `e8a7f9e4...d25d` | `8` / `18.1s` / `2.002 GiB` | Train loss `0.1326 → 0.0754` | N/A | N/A | Studio `Lineage Intact`, `4/4` local comparison ready for human review |
+
+*Note:* The equal per-example weighting ablation (V3 → V4) cut `near_match` validation loss **11.5×** (`1.790 → 0.155`) and `comparison` guard leaks in half (`4/6 → 2/6`). Remaining `0/10` unseen `NOT_FOUND` recall indicates a negative data-diversity bottleneck (`24` unique `EXTRA` train negatives). Cross-session resume on revised NB04 was not separately re-triggered in the 8-step `shared_sft` trial (step-8 `resume.pt` `a8e030ad...cdd6` created and verified).

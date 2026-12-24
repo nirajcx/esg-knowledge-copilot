@@ -669,3 +669,57 @@ The dashboard previously inferred generation from accepted answers. It now count
 The public dependency scan flagged Accelerate and Transformers in the optional inference group. A scratch environment exposed a change in the Transformers 5 chat template return type. Explicit tensor or token list output restored inference and length checks. The revised lock passed [advisory checks](../SECURITY.md#dependency-review) and the same integration suite. The hosted training environment remains separate.
 
 Final results were 300 default passes with 35 skips, 334 offline integration passes with one browser skip and a separate passing Chrome workflow. Ruff, TypeScript, production build, four static notebook checks, 49 OpenAPI paths and schema revision 0010 were verified. The [paired runs and 36 drafts](evaluation.md#post-integration-regression) show unchanged headline scores. No model was trained or promoted. Independent review, a fresh authorized shared-parent trial and private delivery remain open.
+
+## Priority 11 — Generator root-cause forensics & SFT V3 offline prep
+
+**Issue.** After the Codex integration review and ML dependency upgrade, generator quality remained the primary weakness (`0/8` Base, `2/8` V1, `0/8` V2 strict supported; `0/4` dual-record across all arms) while the deterministic 50-question API benchmark had `0` generator calls.
+
+**Diagnosis.** Aggregate-only inspection of the training packs and both 3-way evaluation artifacts (`comparison-20261224-053245` and `challenge-20261224-065857`) exposed four root causes (full tables in [sft_v3_readiness.md](sft_v3_readiness.md)):
+1. **Severe SFT V2 under-training:** `297` train rows at `BATCH=2`, `ACCUM=4`, `epochs=1`, `lr=2e-5` executed only **`38` updates** from Stage A CPT. On the 12-case challenge panel, V2 matched Base word-for-word on **`11/12` cases** (`mean Jaccard 0.972`) with `12/12` zero citation tags (`2/18` identical, `0.637` Jaccard, `16/18` zero tags on `comparison`).
+2. **SFT V1 multi-record tag omission:** V1 had `3` `cross_document` rows (`0.14%`) and `1,524` trailing-only multi-sentence targets. On `challenge` `dual` (`n=4`), V1 copied exact evidence on **`3/4`** (`repair_only=3/4`) and failed strictly due to missing tags.
+3. **Zero V1 abstention signal:** V1 contained `0/2,077` literal `NOT_FOUND` rows, causing `4/4` (`challenge`) and `6/6` (`comparison`) negative prompts to assert cited claims (all blocked by `verify_answer()`, `0` guard accepts).
+4. **Verifier noise & newline formatting in V2:** `9/184` V2 train prose rows failed `verify_answer()`, and `50` targets contained `\n` delimiters rather than single-space prose. Reference controls passed **`12/12`** and **`8/8`**.
+
+**Decision & implementation.**
+- Created [sft_v3.py](../ml/data_preparation/sft_v3.py) and built candidate `5ea3e98bcd679b27` (`SHA-256: 2a74490013aee6b428b219cab43e0d43195f2ae709a695fd0a336d650fe59cf1`) offline: `321` train / `46` val, `79` balanced `cross_document` (`[S1]:38 / [S2]:41`), `24` verified `NOT_FOUND` (`12` 1-source / `12` 2-source zero-overlap distractor; `4`/`4` val), single-space inline per-sentence tags (`0` `\n`, `0` trailing-only), **`208/208`** train & **`29/29`** val prose passing both `verify_grounded_draft()` and `verify_answer()` (`23` noisy train rows dropped: `14` `ambiguous_citation`, `9` `missing_requested_detail`), pinned against all `4` frozen evaluation sets (`98` questions).
+- Generated `03_sft_v3.ipynb` with `BATCH=1`, `ACCUM=4`, `effective_batch=4`, `epochs=3`, `LR=5e-5` (**`241` updates**, `25` warmup — matching V1's `260`-update convergence zone), per-task validation loss grouping, `RUN_TRAINING = False`, and empty outputs. Kept Colab training library pins unchanged from V1/V2 (`transformers==4.57.6`, `peft==0.18.1`, `accelerate==1.12.0`, `bitsandbytes==0.48.2`) for a clean controlled experiment.
+
+**Bugs caught during offline verification.**
+- `03_supervised_finetuning.ipynb` uses `train` (not `train_seqs`) and `random.Random` (not `Random`), followed immediately by `random.Random(SEED).shuffle(order)` which would have destroyed epoch boundaries. Fixed the replacement and added a hard failure check if any notebook replacement fails to match.
+- Emitting both 1-source and 2-source `NOT_FOUND` for the same `negative` question triggered `verify()`'s unique-question guard. Switched to alternating 1-source (`even`) and 2-source zero-overlap distractor (`odd`) rows, keeping every question unique while covering both retrieval shapes.
+
+**Verification.** `ruff check .` and `ruff format --check .` clean (`172` files); default `pytest -q` **`309 passed, 34 skipped in 2.65s`**; static checks **`5/5 notebooks OK`** (`ml/notebooks/*.ipynb` + `data/training/5ea3e98bcd679b27/03_sft_v3.ipynb`); notebook `read_pack()` passed directly on `esg_sft.zip`; two independent builds produced identical `version` and `SHA-256`.
+
+## Priority 12 (Run A) — SFT V3 Colab T4 measurement & gate rejection
+
+**Measured training.** Authorized free Tesla T4 (`esg-sft-v3-20261224-073212.zip`, `SHA-256: 81c0a479...3464`, `resume (2).pt`: `33e1a8b2...dee0`) finished `241` updates in **`419.1s`** (`peak 2.2 GiB`, `mean_training_loss: 0.2394`), cutting validation loss **`0.5745 → 0.1204`** (`guidance: 0.306 → 0.018`, `cross_document: 0.302 → 0.010`, `near_match: 6.447 → 1.790`, `behavior: 3.855 → 3.869`).
+
+**Measured 4-way evaluation (`sft-v3-eval-20261224-074243`, offline MPS).**
+- `comparison` (`n=18`, `reference_controls: 12/12`): `indirect` **`6/6`** raw/guarded/labels (V1 `1/6`, V2 `0/6`), `two_records` `0/6` raw (`4/6` labels), `near_match` **`0/6`** abstained / **`4/6` guard leaks**, median `0.768s`.
+- `challenge` (`n=12`, `reference_controls: 8/8`): `single` **`4/4`** raw/guarded/labels (V1 `2/4`, V2 `0/4`), `dual` `0/4` raw (`3/4` `repair_only`, `1/4` labels), `negative` **`0/4`** abstained / **`1/4` guard leak**, median `0.702s`.
+
+**Diagnosis.** Convergence-matched training validated our V2 under-training hypothesis (single-record accuracy hit **`10/10`**), but **token-weighted loss** (`loss * (n / targets)`) starved 3-token `NOT_FOUND` rows (`24/1,370 = 1.8%` of validation tokens vs **`87.8%`** for `guidance` + `cross_document`). Sharper verbatim copying caused `5/10` negative prompts to emit verbatim `[S2]` claims that bypassed `verify_answer()`.
+
+**Decision.** **Do not promote SFT V3.** Release gate worked as designed. Optional future SFT V4 should use equal **per-example loss weighting** and broader abstention data. Full tables in [sft_v3_readiness.md](sft_v3_readiness.md).
+
+## Priority 12 (Run A2) — Controlled SFT V4 A/B ablation (equal per-example loss)
+
+**Change.** [sft_v4.py](../ml/data_preparation/sft_v4.py) generated `03_sft_v4.ipynb` with one isolated change from V3: `weighted = loss / len(group)` (equal per-example weighting) plus an 8-row `near_match` diagnostic check. Identical pack (`5ea3e98bcd679b27`), CPT parent, seed (`42`), schedule (`241` updates, `lr=5e-5`, `3` epochs).
+
+**Measured T4 run & 5-way evaluation (`sft-v4-eval-20261224-081522`).**
+- `esg-sft-v4-20261224-080415.zip` (`SHA-256: 6b88e462...aec37`), `444.9s`, peak `2.2 GiB`. Val loss: `0.5745 → 0.1204 (V3) → 0.0752 (V4)` (`near_match: 1.790 → 0.155`, `scope: 0.216 → 0.004`, `lookup: 0.115 → 0.039`, `after_samples: 5/6` exact incl. `NOT_FOUND`).
+- `comparison` (`n=18`, `ref: 12/12`): `indirect` **`6/6`**, `two_records` `0/6` raw / **`5/6` labels**, `near_match` **`3/6` cited / `2/6` leaks** (vs `6/6` cited / `4/6` leaks in V3), median `0.925s`.
+- `challenge` (`n=12`, `ref: 8/8`): `single` **`4/4`**, `dual` `0/4` raw / `3/4` `repair_only` / `1/4` labels, `negative` `4/4` cited / **`1/4` leak**, median `0.705s`.
+
+**Conclusion.** Equal weighting fixed gradient starvation (11.5× `near_match` loss drop, leaks halved on `comparison`). Because `0/10` unseen negatives emitted `NOT_FOUND` despite `0.155` validation loss, the remaining gap is **negative data diversity** (`24` unique train `EXTRA` pairs), not loss weighting or under-training. **Do not promote V4.**
+
+## Priority 12 (Run B) — Hosted `shared_sft` tenant notebook & export digest fix
+
+**Issue caught pre-upload.** Downloading `snapshot.json` via `JSON.stringify(result)` in [studio.tsx](../frontend/app/studio.tsx) converted Python float `avg_question_chars: 54.0` to `54`, changing the SHA-256 digest (`7bb3d7f5...` → `d99b1717...`) and triggering `04_tenant_adapter.ipynb`'s integrity check before training.
+
+**Fix.** Updated `mutate()` in [studio.tsx](../frontend/app/studio.tsx) so `/export` saves raw server response bytes (`await res.blob()`), preserving canonical Python JSON serialization byte-for-byte. Verified with `tsc --noEmit`.
+
+**Verified hosted T4 execution.** Authorized run of `04_tenant_adapter.ipynb` (`7276eb7e...20bd`) with `parent_adapter_id: "shared_sft"` (`a5582a97...a2410`) on synthetic Contoso `staff` auto-split (`run_id: dd157eae-5643-4c39-86c0-87136d1a85e7`, `8` examples, `1` epoch, `lr=2e-5`):
+- `tenant-run-b-shared-sft.zip` (`e8a7f9e4...d25d`): **`18.1s`** on **T4**, peak **`2.002 GiB`** VRAM, loss **`0.1326 → 0.0754`** (`adapter_sha256: 682ecdc9...a030`, `checkpoint_sha256: a8e030ad...cdd6`, `config_sha256: a8193c80...2467d`, all checksums & parent lineage verified locally).
+
+**Limits.** Rebuild/restart frontend preview on port `3000` to serve the updated `studio.tsx` chunk. Register the adapter in Studio for automatic comparison; cross-session hosted checkpoint resume (`RESUME` / `RESUME_SHA256`) was not re-triggered in this 8-step run (checkpoint creation at step 8 verified).

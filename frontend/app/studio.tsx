@@ -566,12 +566,26 @@ function Project({ group }: { group: Dataset }) {
 
   const mutate: Mutate = async (suffix, data, message, target) =>
     perform(async () => {
-      const result = await api<unknown>(base + suffix, data);
-      if (suffix.endsWith("/export"))
-        save(
-          "snapshot.json",
-          new Blob([JSON.stringify(result)], { type: "application/json" }),
-        );
+      if (suffix.endsWith("/export")) {
+        const res = await fetch(base + suffix, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+          cache: "no-store",
+        });
+        if (!res.ok) {
+          let detail = "Request failed";
+          try {
+            const err = (await res.json()) as { detail?: string };
+            if (err.detail) detail = err.detail;
+          } catch {}
+          throw Error(detail);
+        }
+        // Save raw server bytes so JS JSON.parse/JSON.stringify never strips ".0" from floats (e.g. 54.0 -> 54).
+        save("snapshot.json", await res.blob());
+      } else {
+        await api<unknown>(base + suffix, data);
+      }
       await load();
       if (target !== undefined) go(target);
       tell(message);
