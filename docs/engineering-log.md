@@ -220,3 +220,9 @@ The PostgreSQL-only suite exposed an accidental dependency on local weights. The
 The serving cue also changed the prompt used to reconstruct SFT V2 and V3 examples. Both builders now explicitly request the original format. A regression test compares the deployed cue against the evaluated variant without running training.
 
 Factor lookups now check company qualifiers, the mass unit, gas and denominator. Ambiguous records cannot supply a single value. Classification no longer discards trailing context. The heading filter retains measured quantities and the offline single-sentence helper renumbers a lone selected citation. See the [post-review results](evaluation.md#post-review-replay-and-application-checks).
+
+## Evidence ordering and citation numbering
+
+Reversing retrieved sources degraded V4 support. For two records the service now scores clause alignment with topic words and Scope numbers. A tie keeps retrieval order. The model sees synthetic record numbers in prompt order. The application maps citations back to the caller before checking years and numbers. Real document locations remain unchanged.
+
+Review caught two discrepancies. Citation repair was comparing prompt tags with the original order, and the experiment renumbered synthetic records while serving retained stale positions. The experiment, generator benchmark and serving path now use one prompt builder. The [ordering comparison](evaluation.md#h-canonical-evidence-ordering--order-invariance-controls-24-december-2026--holdout-not-accessed) separates reversed-input recovery from normal-order performance.

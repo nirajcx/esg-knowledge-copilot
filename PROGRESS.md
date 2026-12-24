@@ -28,4 +28,6 @@ Use development cases for further fixes. Reserve a new, separate panel for the n
 
 ### Development progress after the holdout
 
-The [development evaluation](docs/evaluation.md) separates routing and extraction from generation. The application matched 23/30 expected statuses, up from 13/30. The V4 format cue improved multi-document raw support from 1/8 to 8/8, with 7/8 passing the guard. Single-document raw support fell from 5/5 to 3/5. Prioritize false abstentions and source-order sensitivity before another blind comparison.
+The application still matched 23/30 statuses and served one model reply. On the V4 development panel, ordering evidence before generation restored reversed-input raw support from 5/16 to 13/16. Normal-order support remained 13/16. Seven of eight multi-document drafts passed verification. Two of five single-document questions received false abstentions.
+
+See the [ordering experiment](docs/evaluation.md#h-canonical-evidence-ordering--order-invariance-controls-24-december-2026--holdout-not-accessed). Investigate false abstentions and tied evidence scores on development cases. Keep release blocked until a fresh comparison and independent review.

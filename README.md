@@ -106,7 +106,7 @@ See the [security review](SECURITY.md) for trust boundaries, current controls an
 
 **Measured limits & latest verified results.**
 - See the [verification record](docs/final_submission_audit.md) for test results, migrations and notebook checks.
-- **50-case paired API regression** (`application-20261224T123539059679Z`): **`39/40`** answered, **`48/50`** status, **`59/59`** valid links, **`0`** generator calls, **`0`** answer, status or ordered evidence differences.
+- **50-case paired API regression** (`application-20261224T125214669655Z`): **`39/40`** answered, **`48/50`** status, **`59/59`** valid links, **`0`** generator calls, **`0`** answer, status or ordered evidence differences.
 - On the [development split](docs/evaluation.md), the application matched 23/30 statuses with one model reply served. In the separate V4 generator test, 8/8 multi-document drafts matched the required evidence and 7/8 passed question verification. The earlier holdout scored 11/30 application status matches and has not been repeated. Model promotion remains blocked.
 
 ### Release API examples

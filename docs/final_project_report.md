@@ -15,7 +15,7 @@ ESG Knowledge Copilot is a multi-tenant enterprise prototype for answering susta
 3. **Fail-closed grounding:** A post-generation verifier enforces verbatim sentence support, inline `[S1]`/`[S2]` tags, numbers, units, currencies, 4-digit years, named sites, proper-noun entity modifiers, roles, negations, qualifiers, and causality before any response reaches the user.
 
 **Key measured outcomes (kept strictly separate by track):**
-- **50-case paired API regression** (`application-20261224T123539059679Z`): **`39/40`** answerable answered, **`48/50`** expected statuses, **`59/59`** valid source links, **`0`** generator calls (tests deterministic routing, retrieval, calculations, and citations only).
+- **50-case paired API regression** (`application-20261224T125214669655Z`): **`39/40`** answerable answered, **`48/50`** expected statuses, **`59/59`** valid source links, **`0`** generator calls (tests deterministic routing, retrieval, calculations, and citations only).
 - **Fresh 60-case synthetic `benchmark-v2` development split** (`30` app / `26` generator, `0` overlaps vs `3,142` existing rows, `ai_authored_synthetic`):
   - Application status match improved **`7/30 → 13/30 → 23/30` (`76.7%`)** (`25/25` valid links, `13/30` generator coverage, one served SFT V1 reply).
   - Zero-training prompt ablation (`FORMAT_LINE`, `SYSTEM` unchanged, **weights unchanged**) raised raw evidence and citation matches on `bv2_dev` across all 3 arms: **Base `0/16 → 1/16`** (`NOT_FOUND 0/10 → 10/10`), **SFT V1 `1/16 → 3/16`** (`NOT_FOUND 0/10 → 9/10`), **SFT V4 `7/16 → 13/16`** (`multi_document` **`1/8 → 8/8`** raw, **7/8** after verification, `NOT_FOUND 3/10 → 10/10`, **`0/30` guard leaks**).
@@ -135,10 +135,10 @@ Keeping `SYSTEM` **identical** (in-distribution for LoRA) and appending one trai
 
 | Track / Benchmark | Key Measured Metrics | What It Actually Measures |
 |---|---|---|
-| 50-case paired API (`application-20261224T123539059679Z`) | `39/40` answered, `48/50` status, `59/59` valid links, `0` gen calls, `0` answer, status or ordered evidence differences | Routing, deterministic calc, retrieval, citation links (NOT model quality) |
+| 50-case paired API (`application-20261224T125214669655Z`) | `39/40` answered, `48/50` status, `59/59` valid links, `0` gen calls, `0` answer, status or ordered evidence differences | Routing, deterministic calc, retrieval, citation links (NOT model quality) |
 | Archived `replay_guard` (V3 & V4, `30` cases/arm) | `20/20` controls, `10/10` single, `3/10` multi repair, **`0/10` neg leaks** | Guard & opt-in repair regression on previously inspected drafts |
-| `benchmark-v2` dev gen (`gen-development-20261224-122636`, `n=26`) | Base **`1/16`** (`10/10` `NOT_FOUND`); V1 **`3/16`** (`9/10` `NOT_FOUND`); **V4 `13/16` (`8/8` multi, `10/10` `NOT_FOUND`, `0/10` leaks)** | Raw generator accuracy on unseen synthetic dev split with `FORMAT_LINE` |
-| `benchmark-v2` dev app (`app-development-20261224-123600`, `n=30`) | **`23/30`** (`+16` vs `7/30` baseline), `25/25` links, 13/30 generator calls, p95 2.555 s | End-to-end app (`shared_model: 1, extractive_only: 5, fallback_extractive: 10, guard: 12, calculator: 2`) |
+| `benchmark-v2` dev gen (`gen-development-20261224-125313`, `n=26`) | Base **`2/16`** (`10/10` `NOT_FOUND`); V1 **`3/16`** (`9/10` `NOT_FOUND`); **V4 `13/16` (`8/8` multi, `10/10` `NOT_FOUND`, `0/10` leaks)** | Raw generator accuracy on unseen synthetic dev split with `FORMAT_LINE` |
+| `benchmark-v2` dev app (`app-development-20261224-125235`, `n=30`) | **`23/30`** (`+16` vs `7/30` baseline), `25/25` links, 13/30 generator calls, p95 2.592 s | End-to-end app (`shared_model: 1, extractive_only: 5, fallback_extractive: 10, guard: 12, calculator: 2`) |
 | `benchmark-v2` holdout (**historical, ONE-SHOT, NOT rerun**) | Gen V4 `7/14` raw, `4/10` `NOT_FOUND`, **`1/10` leak**; App `11/30` (`5/7` multi, `28/28` links, `15/30` gen, `model: 0`) | Pre-fix sealed snapshot (must NOT be tuned against or rerun) |
 | Developer blind review (`104` Priority 4 cards) | API `48/50`; Gen: Base `4/18`, **SFT V1 `11/18`**, SFT V2 `3/18` (`28/54` correct-but-unsupported) | Non-independent human review (developer had prior context) |
 | Independent human review | **Deferred (`Pending`)** — no external reviewer available | Required before any model promotion |
@@ -168,7 +168,7 @@ Keeping `SYSTEM` **identical** (in-distribution for LoRA) and appending one trai
 ## 12. Honest Limitations
 
 1. **No production-ready claim:** Prototype lacks TLS termination, OIDC/MFA, antivirus scanning, encrypted object storage, physical blob purge, distributed rate limiting, and sustained multi-node GPU load testing.
-2. **Model behavior limits:** `SFT V4` shows `[S1]`-first ordering sensitivity (`13/16 → 5/16` reversed) and `2` false `NOT_FOUND` abstentions on `bv2_dev` `single_document`; live `SFT V1` app serving served one verified model reply on `benchmark-v2` dev.
+2. **Model behavior limits.** Ordering restored V4 reversed-input support from 5/16 to 13/16 on development questions. Four archived comparison prompts retained input-order sensitivity on ties. V4 still abstained incorrectly twice in five single-document cases.
 3. **Unverified NB04 cross-session recovery:** Revised `shared_sft` Notebook 04 (`7276eb7e...`) ran 8 updates on T4 and produced a checkpoint, but cross-session resume after step 10 has only been verified on the earlier `fresh_base` notebook (`977276e2...`).
 4. **Deferred independent grading:** No external reviewer was available; developer grades (`104` cards) cannot substitute for independent grading.
 5. **AI-authored synthetic benchmarks:** `benchmark-v2` (`60` cases) is labeled `ai_authored_synthetic` (`human_reviewed: false`).

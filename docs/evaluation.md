@@ -624,3 +624,39 @@ The V4 generator archive from `gen-development-20261224-122636` shows 13/16 raw 
 Run `app-development-20261224-123600` matched 23/30 statuses with 25/25 valid links. One single-document case moved from direct extraction to a verified model response after the classification rule stopped ignoring trailing qualifiers. All statuses stayed unchanged. The model was called in 13/30 cases and served one reply. Median latency was 0.048 s and p95 was 2.555 s.
 
 In `application-20261224T123539059679Z`, both arms matched 48/50 statuses with 59/59 valid links and no generation. The source manifest, answers, statuses and ordered quotes with document hashes matched the preceding complete run ending in `122907219638Z`. No holdout was repeated.
+
+### H. Canonical evidence ordering & order-invariance controls (24 December 2026 — holdout NOT accessed)
+
+The [prompt experiment](../ml/evaluation/prompt_ablation.py) compared a fixed V4 adapter and identical questions. Reversing input order without sorting had reduced raw support from 13/16 to 5/16. The new [prompt builder](../ml/inference/local.py) places the best matching record first and assigns synthetic positions after ordering. Ties preserve retrieval order.
+
+| Variant (`SFT V4`, `bv2_dev`) | Raw Pos (`16`) | Guard Pos (`16`) | `multi_doc` Raw (`8`) | `single_doc` Raw (`5`) | `NOT_FOUND` (`10`) | Guard Leaks (`10`) | Decision |
+|---|---:|---:|---:|---:|---:|---:|---|
+| Prior `user_format_reversed` (unordered) | `5/16` | `4/16` | `2/8` | `1/5` | `10/10` | `0/10` | Before fix |
+| `ordered_current` (original input) | **`13/16`** | **`12/16`** | **`8/8`** | `3/5` | **`10/10`** | **`0/10`** | **Accepted** |
+| **`ordered_reversed_start` (reversed input)** | **`13/16`** | **`12/16`** | **`8/8`** | `3/5` | **`10/10`** | **`0/10`** | **Same results on this panel** |
+| `ordered_check_both` (`"Check every record..."`) | `2/16` | `2/16` | `1/8` | `0/5` | `10/10` | `0/10` | **Rejected** (severe over-abstention) |
+| `ordered_if_none` (`"If no record supports..."`) | `10/16` | `10/16` | `7/8` | `1/5` | `10/10` | `0/10` | **Rejected** (`single_doc` dropped `3/5 → 1/5`) |
+
+The saved V4 responses from `prompt-ablation-bv2_dev-v4-20261224-124153` were identical across the two ordered variants on 26/26 prompts. Rescoring after mapping both sets of citations back to the original records confirmed 13/16 raw support matches, 12/16 verified answers and 10/10 exact abstentions on negatives in each direction.
+
+Reversing inputs produced identical prompts for **32/36 answerable cases** across the development and archived panels (16/16 benchmark v2, 8/12 comparison and 8/8 challenge). The four remaining ties preserve input order. This comparison measures prompt equality only.
+
+### Post-review application results
+
+Run `app-development-20261224-125235` matched 23/30 statuses with 25/25 valid links, 13 generator calls and one served model answer. The same number of model answers was served before ordering. Median latency was 0.043 s and p95 was 2.592 s.
+
+Seven development mismatches remain. Three rejected single-record drafts stayed partial, two cases involved quarantined text, one had an ambiguous organization or location qualifier and one returned partial evidence for an unsupported role. The review retained the existing safeguards.
+
+Run `application-20261224T125214669655Z` matched the source manifest of the prior run ending in `123539059679Z`. Each arm matched 48/50 statuses, validated 59/59 links and made zero model calls. All 100 answers, statuses and ordered source quotes with document hashes were unchanged. The historical holdout was not rerun.
+
+### Live generator results after prompt alignment
+
+Run `gen-development-20261224-125313` used the same prompt builder as serving, with fixed evidence and 26 questions per model. The earlier comparison used `gen-development-20261224-122636`. No training or model promotion occurred.
+
+| Model | Prior raw support | Current raw support | Verified support | Exact abstention | Unsupported accepts |
+|---|---:|---:|---:|---:|---:|
+| Base | 1/16 | 2/16 | 2/16 | 10/10 | 0/10 |
+| V1 | 3/16 | 3/16 | 3/16 | 9/10 | 0/10 |
+| V4 | 13/16 | 13/16 | 12/16 | 10/10 | 0/10 |
+
+V4 passed verification on 3/5 single-document, 7/8 multi-document and 2/3 numerical questions. The ordering benefit was concentrated in the reversed-input experiment. The normal-order V4 total and application status score did not change.

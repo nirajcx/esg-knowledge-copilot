@@ -52,12 +52,15 @@ The experimental SFT v2 ZIP `esg-sft-v2-20261224-051448.zip` is 4,104,036 bytes.
 
 - AI-reviewed API run `application-20261224T053437973004Z` and three-arm run `comparison-20261224-053245` have separate private AI review results. [Aggregate scores](evaluation.md#priority-5--ai-assisted-development-review) do not constitute independent grades.
 - **Developer blinded grading completed:** `104` Priority 4 response cards (50 API pairs + 54 three-arm responses) verified in [evaluation.md#developer-human-review](evaluation.md#developer-human-review). **Independent human grading deferred (`Pending`).**
-- Latest 50-case paired API regression under `data/evaluation/`: `application-20261224T123539059679Z` (`0` answer, status or ordered evidence differences vs `122907219638Z`; `39/40` answered, `48/50` status, `59/59` valid links, `0` generator calls).
+- Latest 50-case paired API regression under `data/evaluation/`: `application-20261224T125214669655Z` (`0` answer, status or ordered evidence differences vs `123539059679Z`; `39/40` answered, `48/50` status, `59/59` valid links, `0` generator calls).
 - Historical 50-case runs retained under `data/evaluation/`: `closed-20261223T160342990230Z`, `application-20261223T160703651638Z`, `application-20261223T174119769087Z`, `application-20261223T204655845789Z`, `application-20261224T114048182208Z`, `application-20261224T115155089979Z`, `application-20261224T120756421970Z`, `application-20261224T121127401177Z`.
 - Fresh `benchmark-v2` synthetic bundle (stored outside Git, `0700`/`0600`, `60` cases = `30` dev / `30` sealed holdout, `ai_authored_synthetic`, `human_reviewed: false`): `bundle_sha256: 8c376f6376d8810e01020ee543bd79b752a5cbf83e2eb21b5b5fb3600058b259`.
 
 | `benchmark-v2` Run (outside Git) | Output SHA-256 | Notes |
 |---|---|---|
+| `gen-development-20261224-125313` | `e66237e3f67c8509ff9320a595205be2e9497b485d761c81ffeb89c87c208af3` | Ordered generation, raw support 2/16 Base, 3/16 V1, 13/16 V4 |
+| `app-development-20261224-125235` | `a06c0294ec7dc35c2ca2898207021fcb50c14259c444f1e00a349441c6f27434` | Ordered application, 23/30 statuses, 25/25 links |
+| `prompt-ablation-bv2_dev-v4-20261224-124153` | `46dea62ba5bccdb8b25a92b12bd7bcbcc97e239a78320fcb8a0262b0ca805324` | V4 order and phrasing comparison on development cases |
 | `gen-development-20261224-111829` | `cad6b2b3d6257839deb388a349c468128ec56a6451e965e461ff82da7f2675e6` | Dev generator baseline (no `FORMAT_LINE`) |
 | `gen-development-20261224-122636` | `f05ca9db17f8cc4cd223b98c7bc7cf698815ff816386fdfa95cac7a03e9b31be` | Dev generator with `FORMAT_LINE` (`V4: 13/16`, `8/8` multi) |
 | `app-development-20261224-112117` | `8aa0d007df812fed8c208e6708b717ba57464829c01b5beed341699322651a92` | Dev app initial baseline (`7/30`) |

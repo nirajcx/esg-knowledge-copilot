@@ -8,7 +8,7 @@ import sys
 import time
 from zipfile import ZipFile
 
-from backend.app.services.evidence import CheckedReply, Evidence, check_reply
+from backend.app.services.evidence import TAG, CheckedReply, Evidence, check_reply
 from ml.data_preparation.passages import unsafe
 from ml.data_preparation.sft import SYSTEM
 
@@ -44,6 +44,57 @@ def messages(question: str, sources: list[Source], *, format_cue: bool = True):
     ]
 
 
+def _pair_alignment(clause: str, text: str) -> int:
+    from backend.app.services.answer_checks import _topic
+
+    ov = len(_topic(clause).intersection(_topic(text)))
+    sc_q = set(re.findall(r"\bscope\s*([123])\b", clause, re.I))
+    sc_t = set(re.findall(r"\bscope\s*([123])\b", text, re.I))
+    return ov + (len(sc_q.intersection(sc_t)) if sc_q else 0)
+
+
+def order_evidence_for_question(
+    question: str, sources: list[Source]
+) -> tuple[list[Source], list[int]]:
+    """Order up to two authorized records so the best/first-clause match sits at [S1].
+
+    Returns (ordered_sources, perm) where ordered_sources[k] == sources[perm[k]].
+    Strictly preserves original order on ties and never modifies source text or metadata.
+    """
+    if len(sources) != 2:
+        return list(sources), list(range(len(sources)))
+    from backend.app.services.retrieval import split_clauses
+
+    clauses = split_clauses(question)
+    if len(clauses) >= 2:
+        keep = _pair_alignment(clauses[0], sources[0].quote) + _pair_alignment(
+            clauses[1], sources[1].quote
+        )
+        swap = _pair_alignment(clauses[0], sources[1].quote) + _pair_alignment(
+            clauses[1], sources[0].quote
+        )
+        perm = [1, 0] if swap > keep else [0, 1]
+    else:
+        a = _pair_alignment(question, sources[0].quote)
+        b = _pair_alignment(question, sources[1].quote)
+        perm = [1, 0] if b > a else [0, 1]
+    return [sources[i] for i in perm], perm
+
+
+def ordered_prompt(question: str, sources: list[Source]):
+    """Use prompt positions for synthetic record numbers. Preserve real source locations."""
+    ordered, perm = order_evidence_for_question(question, sources)
+    if all(s.file == "record" and s.location == str(i) for i, s in enumerate(sources, 1)):
+        ordered = [Source("record", str(i), s.quote, s.year) for i, s in enumerate(ordered, 1)]
+    return messages(question, ordered), perm
+
+
+def _remap_tags(text: str, perm: list[int]) -> str:
+    """Translate only valid prompt labels. Invalid tags remain visible to the verifier."""
+    labels = {f"S{i}": f"S{pos + 1}" for i, pos in enumerate(perm, 1)}
+    return TAG.sub(lambda m: f"[{labels.get(m[1], m[1])}]", text)
+
+
 def respond(question, sources, generate):
     """Only process evidence already visible to the caller. Return review candidates."""
     if not question.strip() or len(question) > 800 or unsafe(question) or "<|" in question:
@@ -63,13 +114,14 @@ def respond(question, sources, generate):
     records = [Evidence(s.quote, s.year) for s in sources]
     if not sources or year is not None and not any(s.year == year for s in sources):
         return check_reply("", records, requested_year=year)
-    answer = generate(messages(question, sources))
+    chat, perm = ordered_prompt(question, list(sources))
+    answer = _remap_tags(generate(chat), perm)
     result = check_reply(answer, records, requested_year=year)
     if result.status == "candidate":
         # Check literal numbers against cited text only. No arithmetic or unit inference.
         support = " ".join(sources[int(tag[1:]) - 1].quote for tag in result.citations)
         numbers = r"(?<!\w)[+-]?\d+(?:,\d{3})*(?:\.\d+)?%?"
-        if set(re.findall(numbers, answer)) - set(re.findall(numbers, support)):
+        if set(re.findall(numbers, result.answer)) - set(re.findall(numbers, support)):
             return CheckedReply(
                 "unsupported",
                 "I could not verify the numbers in the cited text.",

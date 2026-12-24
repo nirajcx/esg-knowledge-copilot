@@ -11,10 +11,10 @@ Original brief `PS_Assignment_Enterprise_Domain_Foundation_Model_Knowledge_Copil
 | Check | Command / Scope | Measured Result |
 |---|---|---|
 | Ruff lint & formatting | `uv run --locked ruff check . && uv run --locked ruff format --check .` | **Passed** (`182 files already formatted`) |
-| Default backend/ML suite | `uv run --locked pytest -q` | **`392 passed, 35 skipped`** (includes `test_dev_failure_regressions`, `test_verification_controls`, `test_multi_document_grounding`, `test_production_readiness`, `test_benchmark_v2`) |
-| PostgreSQL integration suite | `ESG_TEST_POSTGRES=1 uv run --locked pytest -q` | **`423 passed, 4 skipped`** |
+| Default backend/ML suite | `uv run --locked pytest -q` | **`395 passed, 35 skipped`** (includes `test_dev_failure_regressions`, `test_verification_controls`, `test_multi_document_grounding`, `test_production_readiness`, `test_benchmark_v2`) |
+| PostgreSQL integration suite | `ESG_TEST_POSTGRES=1 uv run --locked pytest -q` | **`426 passed, 4 skipped`** |
 | Archived guard replay | `uv run --offline --locked python -m ml.evaluation.replay_guard` | **`20/20` controls, `0/10` neg leaks**, `10/10` single, `3/10` multi repair (V3 & V4) |
-| 50-case paired API regression | `application-20261224T123539059679Z` vs `122907219638Z` | **`0` answer, status or ordered evidence differences** across 100 base+sft responses (`39/40`, `48/50`, `59/59` links, `0` gen) |
+| 50-case paired API regression | `application-20261224T125214669655Z` vs `123539059679Z` | **`0` answer, status or ordered evidence differences** across 100 base+sft responses (`39/40`, `48/50`, `59/59` links, `0` gen) |
 | Browser E2E (prior isolated run) | Isolated production build, API 8198 and frontend 3198 | Chrome passed separately, including HTTP errors, float preservation and byte-exact downloads |
 | Frontend TypeScript & build | `npm --prefix frontend run check && npm --prefix frontend run build` | **Passed** (`tsc --noEmit` + Next.js 16.4.6 build in `730ms`) |
 | Alembic migration and drift | `alembic current && alembic check` | **`0010 (head)`**, `No new upgrade operations detected.` |

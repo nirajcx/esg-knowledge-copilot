@@ -674,7 +674,7 @@ def synthesize_single_clause(
 
 def generate_checked(question, sources, generate, *, allow_repair=False):
     """Apply the same optional citation recovery in chat and Studio before normal checks."""
-    from ml.inference.local import respond
+    from ml.inference.local import order_evidence_for_question, respond
 
     repaired = False
 
@@ -683,11 +683,12 @@ def generate_checked(question, sources, generate, *, allow_repair=False):
         text = generate(messages)
         if not allow_repair or len(sources) != 2:
             return text
-        trial = verify_with_repair(question, text, [s.quote for s in sources])
+        ordered, _ = order_evidence_for_question(question, list(sources))
+        trial = verify_with_repair(question, text, [s.quote for s in ordered])
         if not trial.repaired:
             return text
         repaired = True
-        # respond() validates numeric claims against the original prompt numbering.
+        # Restore prompt labels before respond() maps them to the original records.
         return TAG.sub(
             lambda m: f"[S{trial.citation_indices[int(m[1][1:]) - 1] + 1}]", trial.answer
         )

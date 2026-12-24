@@ -499,7 +499,7 @@ def run_generator_baseline(
     unseal_holdout: bool = False,
 ) -> dict:
     """Run offline generator-only baseline (fixed evidence, bypasses retrieval/app routing)."""
-    from ml.inference.local import LocalModel, messages
+    from ml.inference.local import LocalModel, _remap_tags, ordered_prompt
 
     manifest, rows = load_split(bundle_dir, split, unseal_holdout=unseal_holdout)
     gen_rows = [r for r in rows if r["generator_eligible"]]
@@ -523,7 +523,7 @@ def run_generator_baseline(
     with outputs_path.open("x", encoding="utf-8") as out:
         for i, row in enumerate(gen_rows):
             srcs = [Source("record", str(k), text) for k, text in enumerate(row["evidence"], 1)]
-            chat = messages(row["question"], srcs)
+            chat, perm = ordered_prompt(row["question"], srcs)
             for j in range(len(arms)):
                 arm = arms[(i + j) % len(arms)]
                 adapter_name = "v4" if arm == "v4" else "default"
@@ -531,7 +531,7 @@ def run_generator_baseline(
                 model.requires_grad_(False).eval()
                 with model.disable_adapter() if arm == "base" else nullcontext():
                     t0 = perf_counter()
-                    answer = local.generate(chat)
+                    answer = _remap_tags(local.generate(chat), perm)
                     secs = perf_counter() - t0
                 out.write(
                     json.dumps({"id": row["id"], "arm": arm, "answer": answer, "seconds": secs})

@@ -17,7 +17,7 @@ from backend.app.services.evidence import TAG, verify_grounded_draft
 from ml.data_preparation.sft import SYSTEM
 from ml.evaluation.benchmark_v2 import DEFAULT_BUNDLE, _nearest_p95, load_split
 from ml.inference.assets import SFT, file_digest, verify
-from ml.inference.local import LocalModel, messages
+from ml.inference.local import FORMAT_LINE, LocalModel, messages, ordered_prompt
 from ml.inference.retrieval import Source
 
 V4_DIR = SFT.parent / "esg-sft-v4-20261224-080415"
@@ -31,13 +31,18 @@ SYSTEM_INLINE_CITE = (
     "If the records do not answer the exact question, reply exactly: NOT_FOUND"
 )
 
-FORMAT_LINE = (
-    "Format: Quote each supporting sentence verbatim followed immediately by [S1] or [S2]. "
-    "If unsupported, reply exactly: NOT_FOUND"
-)
 CITE_ONLY_LINE = (
     "Format: Quote each supporting sentence verbatim followed immediately by [S1] or [S2]."
 )
+CHECK_BOTH_LINE = (
+    "Format: Check every record. Quote each supporting sentence verbatim followed immediately "
+    "by [S1] or [S2]. If neither record answers the exact question, reply exactly: NOT_FOUND"
+)
+IF_NONE_LINE = (
+    "Format: Quote each supporting sentence verbatim followed immediately by [S1] or [S2]. "
+    "If no record supports the exact answer, reply exactly: NOT_FOUND"
+)
+
 
 _NATURAL_ABSTAIN_RE = re.compile(
     r"\b(?:cannot|can't|could not|do not|does not|no)\s+"
@@ -132,6 +137,23 @@ def build_variant(
             evidence,
             idx_map,
         )
+    if variant in (
+        "ordered_current",
+        "ordered_reversed_start",
+        "ordered_check_both",
+        "ordered_if_none",
+    ):
+        positions = list(range(len(evidence)))
+        if variant == "ordered_reversed_start":
+            positions.reverse()
+        sources = [Source("record", str(i), evidence[k]) for i, k in enumerate(positions, 1)]
+        chat, perm = ordered_prompt(question, sources)
+        original = [positions[k] for k in perm]
+        old_to_new = [original.index(k) + 1 for k in range(len(evidence))]
+        tail = {"ordered_check_both": CHECK_BOTH_LINE, "ordered_if_none": IF_NONE_LINE}.get(variant)
+        if tail:
+            chat[1]["content"] = chat[1]["content"].removesuffix(FORMAT_LINE) + tail
+        return chat, [evidence[k] for k in original], old_to_new
     raise ValueError(f"Unknown variant: {variant}")
 
 
