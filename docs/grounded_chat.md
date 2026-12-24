@@ -100,7 +100,7 @@ Follow-ups use only the immediately preceding accessible turn and the current au
 
 Chat and the automated Studio runner use the same question-aware check after the existing claim verifier. Each claim must be a complete normalized source sentence with one unambiguous citation. Checks use only the cited sentences for explicit scopes, quoted phrases, activity terms, years, percentages and counts. Duration questions require a quantity next to the matching time unit. Multi-part prompts and multi-claim drafts also use lexical overlap. Chat falls back to permission-checked excerpts on failure. Studio records an unverified draft as not found. The offline generator benchmark retains its original raw verifier for reproducibility.
 
-These English heuristics can reject valid synonyms or accept a sentence with the right topic and the wrong meaning. They cannot establish semantic relevance. No automatic citation repair is enabled in serving.
+These English heuristics can reject valid synonyms or accept a sentence with the right topic and the wrong meaning. They cannot establish semantic relevance. Citation repair defaults to off. Set `ESG_ENABLE_CITATION_REPAIR=true` to try it in Chat and Studio. After strict verification fails, only two distinct question clauses with unique exact support from two records qualify. The service rechecks the repaired draft and source assignment. Chat marks `citation_repaired`. Studio records the setting and counts repairs separately. See the [replay results](evaluation.md#guard-replay).
 
 ### Role and measurement checks
 

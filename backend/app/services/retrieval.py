@@ -212,9 +212,45 @@ def semantic_shared(question, items, *, max_distance=0.35, limit=8):
     return hits
 
 
+def _tenant_search(db, user, question, embeddings):
+    """Rank authorized text first. Materialize full citations only for the final hits."""
+    query, anchors = policy_terms(question)
+    rows = db.execute(select(Passage.id, Passage.text).where(authorized(user)).order_by(Passage.id))
+    sources = {
+        key: Source("", str(key), quote)
+        for key, quote in rows
+        if not anchors or anchors.intersection(terms(quote))
+    }
+    lexical = [UUID(hit.location) for hit in Index(sources.values()).search(query, limit=8)]
+    rankings = [lexical]
+    if embeddings and sources:
+        try:
+            rankings.append(semantic(db, user, question, prose=False))
+        except (ImportError, RuntimeError, OSError, ValueError):
+            pass
+    ids = [key for key in fuse(*rankings) if key in sources][:2]
+    if not ids:
+        return []
+    # An access change or deletion between ranking and hydration must fail closed.
+    selected = db.execute(
+        select(Passage, SourceFile.filename, SourceFile.sha256)
+        .join(SourceFile, SourceFile.id == Passage.file_id)
+        .where(authorized(user), Passage.id.in_(ids))
+        .execution_options(populate_existing=True)
+    )
+    hits = {
+        p.id: citation(p, name, digest)
+        for p, name, digest in selected
+        if p.text == sources[p.id].quote
+    }
+    return [hits[key] for key in ids if key in hits]
+
+
 def retrieve(
     db, user, question, *, embeddings=False, shared=False, tenant=True, prose=False, items=None
 ):
+    if items is None and tenant and not shared and not prose:
+        return _tenant_search(db, user, question, embeddings)
     if items is None:
         items = eligible(db, user, question, shared=shared, tenant=tenant, prose=prose)
     query, anchors = policy_terms(question)

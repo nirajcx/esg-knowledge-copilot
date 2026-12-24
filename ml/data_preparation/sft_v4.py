@@ -7,17 +7,29 @@ receive full gradient weight, plus an explicit 8-row near_match validation check
 No training runs locally.
 """
 
+import hashlib
 import json
 import re
 from collections import Counter
 from pathlib import Path
+
+from .sft_v3 import notebook
 
 V3_VERSION = "5ea3e98bcd679b27"
 V3_SHA = "2a74490013aee6b428b219cab43e0d43195f2ae709a695fd0a336d650fe59cf1"
 
 
 def build_notebook(v3_notebook: Path) -> bytes:
+    if hashlib.sha256(v3_notebook.with_name("esg_sft.zip").read_bytes()).hexdigest() != V3_SHA:
+        raise ValueError("Unexpected SFT v3 archive digest")
     nb = json.loads(v3_notebook.read_bytes())
+    expected = json.loads(notebook(V3_VERSION, V3_SHA, 321))
+    # Accept archived Markdown, but reject any changes to code, pins or schedule.
+    if [c for c in nb["cells"] if c["cell_type"] == "code"] != [
+        c for c in expected["cells"] if c["cell_type"] == "code"
+    ]:
+        raise ValueError("Unexpected SFT v3 notebook code")
+    nb = expected
     replacements = {
         "**Stage B v3 (inline citations + balanced NOT_FOUND, 3 epochs)**": (
             "**Stage B v4 (controlled A/B: equal per-example loss weighting, 3 epochs)**"
@@ -87,8 +99,12 @@ def main() -> Path:
     folder = Path("data/training") / V3_VERSION
     out = folder / "03_sft_v4.ipynb"
     data = build_notebook(folder / "03_sft_v3.ipynb")
-    out.write_bytes(data)
-    out.chmod(0o600)
+    if out.exists() and out.read_bytes() != data:
+        out = folder / "03_sft_v4_rebuilt.ipynb"
+    if not out.exists() or out.read_bytes() != data:
+        with out.open("xb") as stream:
+            out.chmod(0o600)
+            stream.write(data)
     print(f"Wrote {out} ({len(data)} bytes)")
     return out
 

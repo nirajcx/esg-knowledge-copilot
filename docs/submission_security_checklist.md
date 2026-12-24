@@ -23,8 +23,8 @@
 - [ ] **Production gap:** Physical object-storage blob purge / crypto-shredding of soft-deleted `source_files.content` and backup retention schedules.
 
 ## 4. Dependency & Lockfile Verification
-- [x] `uv lock --check` verifies Python lockfile consistency against `pyproject.toml` (see engineering log for measured output).
-- [x] `frontend/package-lock.json` is committed and pinned; `npm --prefix frontend run check && build` passes.
+- [x] `uv lock --check` verifies Python lockfile consistency against `pyproject.toml` (see the [verification audit](final_submission_audit.md)).
+- [x] `frontend/package-lock.json` is committed and pinned; `npm --prefix frontend run check && npm --prefix frontend run build` passes.
 - [ ] **Production gap:** Automated CI CVE scanning (`pip-audit`, `npm audit`, SBOM generation) against an approved vulnerability feed.
 
 ## 5. OWASP Coverage Summary
@@ -33,14 +33,9 @@
 - **OWASP Top 10 for LLM Applications (2025):** Mapped in [SECURITY.md](../SECURITY.md) (`LLM01–LLM10`).
 - [ ] **Production gaps remaining:** TLS/HSTS, OIDC/SSO + MFA, server-side token revocation, shared Redis/gateway rate limiting, antivirus/sandboxed parser subprocesses, KMS encryption at rest, centralized OpenTelemetry tracing, and external penetration testing.
 
-## 6. Local Load Test Baseline (24 December 2026)
-Executed `uv run --locked python -m load_testing.benchmark` on a disposable loopback PostgreSQL database (synthetic CSV, 32 requests per row, zero inference/training):
-- **0 failures out of 192 requests**.
-- `overview` (50 rows, 4 clients): `77.3 QPS`, median `48.8 ms`, p95 `65.5 ms`.
-- `search` (50 rows, 4 clients): `315.9 QPS`, median `12.5 ms`, p95 `13.6 ms`.
-- `overview` (1,500 rows, 4 clients): `81.97 QPS`, median `47.4 ms`, p95 `56.4 ms`.
-- `search` (1,500 rows, 4 clients): `30.19 QPS`, median `128.5 ms`, p95 `148.5 ms`.
-- **Bottleneck:** Lexical index rebuilt per request. Production targets in [SCALING.md](../SCALING.md) (1,000 tenants, 50,000 users, 1M docs, 1M QPD, 200 peak QPS, 99.9% uptime) require moving indexing to ingestion, horizontal stateless replicas, and batched GPU serving.
+## 6. Capacity and isolation
+
+See the [repeated local benchmark and proposed deployment test](../SCALING.md). The local search check validates returned filenames against the tenant fixture. It does not test production abuse protection.
 
 ### Follow-up verification
 

@@ -77,6 +77,7 @@ export type Answer = {
   serving_mode?: string;
   selected_model?: string | null;
   fallback_reason?: string | null;
+  citation_repaired?: boolean;
   model_version?: string | null;
   active_adapter?: string | null;
   helper_calls: {
@@ -100,11 +101,11 @@ export type Turn = {
     correction?: string | null;
   } | null;
 };
-export async function api<T>(
+export async function apiResponse(
   path: string,
   data?: unknown,
   method = data ? "POST" : "GET",
-): Promise<T> {
+): Promise<Response> {
   if (!path.startsWith("/api/")) throw Error("Invalid source path");
   const file = data instanceof FormData;
   const res = await fetch(path, {
@@ -122,17 +123,25 @@ export async function api<T>(
     path !== "/api/auth/me"
   )
     window.dispatchEvent(new Event("expired"));
-  if (res.status === 204) return undefined as T;
+  if (res.ok) return res;
   const payload = await res.json().catch(() => null);
-  if (!res.ok)
-    throw Error(
-      res.status === 401
-        ? path === "/api/auth/login"
-          ? "Check your username and password."
-          : "Please sign in."
-        : payload?.detail || "Request failed. Try again.",
-    );
-  return payload;
+  throw Error(
+    res.status === 401
+      ? path === "/api/auth/login"
+        ? "Check your username and password."
+        : "Please sign in."
+      : payload?.detail || "Request failed. Try again.",
+  );
+}
+
+export async function api<T>(
+  path: string,
+  data?: unknown,
+  method?: string,
+): Promise<T> {
+  const res = await apiResponse(path, data, method);
+  if (res.status === 204) return undefined as T;
+  return res.json();
 }
 export const problem = (e: unknown) =>
   e instanceof Error ? e.message : "Something went wrong.";

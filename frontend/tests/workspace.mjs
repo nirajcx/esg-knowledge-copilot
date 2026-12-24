@@ -112,6 +112,21 @@ try {
     await button("Queue handoff").click();
     await button("Download snapshot").waitFor();
   }
+  // Exercise error handling and a byte-sensitive response before real exports.
+  const exportPath = "**/runs/*/export";
+  await page.route(exportPath, (route) => route.fulfill({
+    status: 409, json: { detail: "Snapshot conflict" },
+  }), { times: 1 });
+  await button("Download snapshot").click();
+  await page.getByText("Snapshot conflict", { exact: true }).first().waitFor();
+  const floatBody = '{"snapshot":{"avg_question_chars":54.0}}';
+  await page.route(exportPath, (route) => route.fulfill({
+    contentType: "application/json", body: floatBody,
+  }), { times: 1 });
+  const floatDownload = page.waitForEvent("download");
+  await button("Download snapshot").click();
+  assert.equal(readFileSync(await (await floatDownload).path(), "utf8"), floatBody);
+
   let baselineRunId = null;
   for (const version of [1, 2]) {
     if (version === 2) await queueAgain();
@@ -120,10 +135,16 @@ try {
       ? ["Download notebook", "Download snapshot"]
       : ["Download snapshot"]) {
       const download = page.waitForEvent("download");
+      const response = target === "Download snapshot"
+        ? page.waitForResponse((r) => r.url().endsWith("/export"))
+        : null;
       await button(target).click();
       const file = await download;
       const data = JSON.parse(readFileSync(await file.path(), "utf8"));
       if (target === "Download snapshot") {
+        const raw = await response;
+        assert.equal(raw.request().headers()["x-esg-client"], "web");
+        assert.deepEqual(readFileSync(await file.path()), await raw.body());
         pack = data;
         assert.equal(data.snapshot.examples.length, 1);
         assert.equal(data.snapshot.examples[0].status, "approved");

@@ -91,7 +91,12 @@ def test_safe_evidence_before_cutoff_and_after_failed_draft(monkeypatch):
     monkeypatch.setattr(retrieval, "shared_library", lambda: {s.passage_id: s for s in sources})
     for source in sources:
         source.shared = True
-    settings = SimpleNamespace(enable_inference=True, enable_embeddings=False, enable_shared=True)
+    settings = SimpleNamespace(
+        enable_inference=True,
+        enable_embeddings=False,
+        enable_shared=True,
+        enable_citation_repair=False,
+    )
     state = SimpleNamespace(
         settings=settings,
         limits=SimpleNamespace(check=lambda *_: None),
@@ -181,3 +186,16 @@ def test_saved_usage_and_policy_switch(platform, monkeypatch):
         "/api/chat", headers=signin(platform, "northwind.analyst"), json={"question": q}
     ).json()
     assert not denied["sources"] and not denied["helper_calls"]
+
+
+@pytest.mark.parametrize("deleted", [True, False])
+def test_search_rechecks_authorization_and_disallows_stale_quotes(monkeypatch, deleted):
+    user = object()
+    access = Mock(return_value=True)
+    monkeypatch.setattr(retrieval, "authorized", access)
+    key = uuid4()
+    second_read = [] if deleted else [(SimpleNamespace(id=key, text="Changed."), "file", "sha")]
+    db = SimpleNamespace(execute=Mock(side_effect=[[(key, "Rotor speed.")], second_read]))
+    assert retrieval.retrieve(db, user, "Rotor speed") == []
+    assert access.call_count == 2
+    access.assert_called_with(user)

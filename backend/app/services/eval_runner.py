@@ -29,7 +29,7 @@ from backend.app.db.models import (
     TrainingRun,
 )
 from backend.app.services import adapter_store, retrieval
-from backend.app.services.answer_checks import verify_answer
+from backend.app.services.answer_checks import generate_checked, verify_answer
 from backend.app.services.auto_eval import (
     MAX_EVAL_ATTEMPTS,
     _code_version,
@@ -41,7 +41,6 @@ from backend.app.services.query_guard import blocked
 from backend.app.services.releases import lineage_status
 from ml.evaluation.review import packet
 from ml.inference.adapters import AdapterKey
-from ml.inference.local import respond
 from ml.inference.retrieval import Source
 
 LEASE_MINUTES = 5
@@ -104,7 +103,7 @@ def _inputs(db, ev, root):
     return arms
 
 
-def _measure(manager, key, root, case, matches):
+def _measure(manager, key, root, case, matches, *, allow_repair=False):
     question = case["question"]
     calls = []
 
@@ -138,8 +137,11 @@ def _measure(manager, key, root, case, matches):
                 "seconds": perf_counter() - started,
             },
         }
-    checked = respond(
-        question, [Source("record", str(i), m.quote) for i, m in enumerate(matches, 1)], invoke
+    checked, repaired = generate_checked(
+        question,
+        [Source("record", str(i), m.quote) for i, m in enumerate(matches, 1)],
+        invoke,
+        allow_repair=allow_repair,
     )
     status, answer, selected = checked.status, checked.answer, []
     if status == "candidate":
@@ -156,6 +158,7 @@ def _measure(manager, key, root, case, matches):
         "case": case,
         "application": {
             "draft_rejected": rejected,
+            "citation_repaired": repaired and not rejected,
             "reply": {
                 "status": status,
                 "answer": answer,
@@ -390,6 +393,7 @@ def _commit(state, actor, job: dict, records: dict) -> None:
             stats[name] = {
                 **summarize(row[name] for row in records.values()),
                 "calls": sum(len(a["calls"]) for a in apps),
+                "citation_repairs": sum(bool(a.get("citation_repaired")) for a in apps),
                 "statuses": dict(Counter(a["reply"]["status"] for a in apps)),
                 "seconds": round(sum(lats), 3),
                 "median_seconds": round(median(lats), 3) if lats else 0.0,
@@ -414,6 +418,7 @@ def _commit(state, actor, job: dict, records: dict) -> None:
                 "executed_at": _now().isoformat(),
                 "execution_revision": _code_version(),
                 "embeddings_requested": state.settings.enable_embeddings,
+                "citation_repair_enabled": state.settings.enable_citation_repair,
                 "max_new_tokens": 128,
                 "evidence_sha256": hashlib.sha256(
                     json.dumps(
@@ -437,7 +442,14 @@ def run_comparison(state, actor, evaluation_id):
         for idx, (cid, case, matches) in enumerate(work_items, 1):
             row = {}
             for name, key in job["arms"].items():
-                row[name] = _measure(state.adapter_manager, key, job["root"], case, matches)
+                row[name] = _measure(
+                    state.adapter_manager,
+                    key,
+                    job["root"],
+                    case,
+                    matches,
+                    allow_repair=state.settings.enable_citation_repair,
+                )
             row.setdefault("baseline", row["base"])
             records[cid] = row
             if not _heartbeat(state, actor, evaluation_id, job["attempt"], idx, total):

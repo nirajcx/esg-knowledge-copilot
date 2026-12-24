@@ -1,61 +1,35 @@
-# Synthetic Colab verification checklist — Notebook 04
+# Notebook 04 · shared-parent recovery test
 
-Use this checklist to verify [04_tenant_adapter.ipynb](../ml/notebooks/04_tenant_adapter.ipynb), intermediate checkpointing and resume recovery on a **free interactive Google Colab T4 or L4 GPU**.
+**Purpose.** Demonstrate that a new hosted process can restore a partially trained adapter with the same shared parent, optimizer state and loss history. The earlier fresh-base experiment tested a different notebook revision. Run B finished at update eight, so its final checkpoint cannot demonstrate continuation.
 
-> **Privacy rule:** Upload **only synthetic examples** (never real customer documents, private evaluation runs, credentials or secrets). Confirm billing is set to the free tier manually; stop if no compatible free GPU is available.
+## 1. Prepare a new synthetic handoff
 
-## 1. Prepare a synthetic run in Studio (local)
+1. In a disposable dataset, reserve synthetic test questions before generating examples. Use distinct fictional sources. Review and approve only examples backed by exact excerpts.
+2. Select the free Colab provider, the verified `shared_sft` parent and the conservative one-epoch preset. Check the **planned update count after splitting**. It must exceed ten. Add distinct synthetic sources if necessary. Approved rows held for validation or testing do not count.
+3. Record the new run ID, notebook digest, snapshot digest, base revision and parent digests from Studio. Download the [notebook](../ml/notebooks/04_tenant_adapter.ipynb) and snapshot. Keep the original bytes. Do not reserialize the JSON.
+4. Verify the notebook hash before editing the private working copy. Confirm authorization for the synthetic snapshot and the shared parent files. Exclude private test questions, credentials, customer records and all unrelated files.
 
-1. Run `uv run --locked alembic upgrade head` so migrations `0006` and `0007` are applied.
-2. Open Training Studio (`http://127.0.0.1:3000/#studio`) and select a disposable/synthetic dataset (e.g., `staff`).
-3. Upload 11–12 small synthetic TXT files with unique filenames and distinct evidence, one example per file (use ≥11 approved examples so the conservative 1-epoch plan executes **at least 11 updates**, triggering the step-10 checkpoint AND a post-resume step 11!).
-4. Lock 1–2 synthetic test questions (distinct from all training examples).
-5. Generate or import 11–12 synthetic pairs, review and approve all of them.
-6. In **Configure**, select `Google Colab · free` and `Conservative · 1 epoch · 0.00002`, confirm provenance checkbox, and click **Queue handoff**.
-7. In **Runs & versions**:
-   - Click **Download notebook** (`04_tenant_adapter.ipynb`).
-   - Expand **Run details** and copy `Run ID`, `Snapshot SHA-256` and `Notebook SHA-256`.
-   - Click **Download snapshot** (`snapshot.json`).
-   - Verify local notebook SHA-256 matches `Run details` before editing.
+## 2. Save a partial checkpoint
 
-## 2. Run through step 10 on free Colab
+Use an interactive private **free** Colab runtime only. Stop if the notebook cannot confirm compatible CUDA hardware and at least 8 GiB free. The developer confirms the free tier. Never run training cells locally.
 
-1. Open Colab (private, do **not** publish or share), select **Runtime → Change runtime type → T4 GPU**.
-2. Upload `04_tenant_adapter.ipynb` and upload `snapshot.json` into `/content/snapshot.json`.
-3. Run cell 1 (`check_host()`): confirm it prints `colab`, `T4` (or `L4`), free VRAM ≥ 8 GiB, and CUDA available.
-4. In cell 2, set:
-   - `FREE_INTERACTIVE_GPU = True`
-   - `APPROVED_PRIVATE_HANDOFF = True`
-   - `RUN_TRAINING = True`
-   - `EXPECTED_DIGEST = "<Snapshot SHA-256 from Studio>"`
-   - `EXPECTED_RUN = "<Run ID from Studio>"`
-5. Count code cells only. In the authorized private Colab working copy, add the following immediately **after** the indented call to `write_result()` in the final cell, at the same indentation as that call. Record this temporary change separately from the original notebook digest. Run code cells 2–5.
+1. Run code cell 1. In cell 2 set `INPUT`, `EXPECTED_RUN`, `EXPECTED_DIGEST` and `PARENT_ADAPTER_DIR`. The parent directory must contain the original shared `adapter_config.json` and `adapter_model.safetensors`. Leave both resume fields empty on the first pass.
+2. Set the three approval switches only after verifying permissions and runtime. In the private copy only, insert the following immediately after `write_result()` at the same indentation in the final loop. Record the temporary edit. This stops after the notebook has saved the checkpoint and report.
 
    ```python
    if len(losses) == 10:
        break
    ```
 
-   The hash prints before the report is written. Wait for the cell to finish and verify ten loss entries. An uninterrupted run overwrites the checkpoint at the final update.
-6. Right after update `10` prints `/content/<run_id>/resume.pt <resume_sha256>`:
-   - **Record `<resume_sha256>`** separately.
-   - Download `resume.pt`, `report.json` and `adapter_model.safetensors`.
-   - Keep this step-10 copy separate from the final artifacts. Remove the temporary break before resuming.
-7. Back in local Studio, import the step-10 `report.json` and `adapter_model.safetensors` under **Register notebook result** — verify the progress bar shows `10 / 11` (or `10 / 12`) updates and stays `exported`.
+3. Run code cells 2–5. Confirm ten losses and save the printed checkpoint SHA-256 separately. Download `resume.pt`, `report.json`, `adapter_model.safetensors` and `adapter_config.json` into a dedicated step-ten directory. Keep the shared parent separate.
+4. Register the partial report and adapter in Studio. Confirm ten completed updates and an unfinished run. Remove the temporary break from the private notebook.
 
-## 3. Resume from checkpoint and finish
+## 3. Restart and verify continuity
 
-1. Restart the Colab runtime (fresh process state!). Confirm `/content/snapshot.json` and `/content/<run_id>/resume.pt` exist (re-upload if runtime reset cleared `/content`).
-2. Re-run cell 1.
-3. In cell 2, set the same flags plus:
-   - `RESUME = "/content/<run_id>/resume.pt"`
-   - `RESUME_SHA256 = "<printed resume_sha256>"`
-4. Run cells 2, 3, 4 and 5. Confirm updates continue from **11**, NOT 1!
-5. Download the final `report.json`, `adapter_model.safetensors` and `adapter_config.json` privately. Keep them **outside Git**.
-6. Register the final `report.json` and `adapter_model.safetensors` in Studio → confirm status transitions to **`candidate`** and the loss chart preserves steps 1–10 verbatim.
+1. Start a fresh free GPU session. Restore the original snapshot, original shared parent and the step-ten checkpoint. Never substitute the partial tenant weights for the shared parent.
+2. Repeat the host check. Restore the same run ID, snapshot digest and parent settings. Set `RESUME` to the step-ten checkpoint path and `RESUME_SHA256` to its independently recorded digest.
+3. Run the remaining cells. The first new update must be eleven. Stop on a hash, identity or history mismatch. Do not bypass notebook checks.
+4. Save final outputs separately. Verify `resumed_from_step == 10`, `resumed_from_checkpoint_sha256` equals the saved digest, all ten previous losses match exactly, and the number of losses equals the planned count. Check parent identity and base revision again.
+5. Register the final files. Confirm the state becomes `candidate`. Keep publication and grading separate. Record measured timing, hardware, checksums and limitations in [TRAINING.md](../TRAINING.md). Remove temporary hosted files and end the runtime.
 
-## 4. Cleanup and record results
-
-1. Delete uploaded files from Colab and **Disconnect and delete runtime**.
-2. Record exact measured values in `TRAINING.md` and `docs/engineering-log.md`: GPU model, CUDA/Torch versions, update count, initial/final loss, elapsed seconds, `adapter_sha256`, `resume_sha256` (truncated or full non-secret digest), and `billing = free / unmeasured`.
-3. Optionally upload a synthetic evaluation pack in Studio → grade blinded A/B → test **Publish** and **Roll back** live!
+**Pass condition.** A new process resumed from the verified partial checkpoint, preserved the original loss prefix and completed the same run. A downloaded checkpoint alone is insufficient.

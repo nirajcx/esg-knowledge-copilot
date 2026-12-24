@@ -237,7 +237,7 @@ def notebook(version: str, sha: str, train_count: int) -> bytes:
         "**Stage B**": "**Stage B v3 (inline citations + balanced NOT_FOUND, 3 epochs)**",
         "The pack is heavily weighted toward UK factor lookup and selection.": (
             "Uses single-space inline per-sentence [S1]/[S2] tags, 100% verify_answer-checked prose, "
-            "balanced cross-document pairs, and ~15-20% verified single/dual-source NOT_FOUND negatives. "
+            "balanced cross-document pairs, and 24 single/dual-source NOT_FOUND negatives (7.5% of train). "
             "Pinned against all 4 frozen evaluation sets (98 questions)."
         ),
         "one epoch takes 260 optimizer updates.": (
@@ -388,6 +388,14 @@ def build(data: Path = Path("data"), private: Path | None = None):
         path = out / name
         if path.exists() and path.read_bytes() == content:
             continue
+        if name == "03_sft_v3.ipynb" and path.exists():
+            # Preserve the archived notebook when only its explanatory text has changed.
+            existing = json.loads(path.read_bytes())
+            current = json.loads(content)
+            if [c for c in existing["cells"] if c["cell_type"] == "code"] == [
+                c for c in current["cells"] if c["cell_type"] == "code"
+            ]:
+                continue
         with path.open("xb") as f:
             path.chmod(0o600)
             f.write(content)

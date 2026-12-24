@@ -130,3 +130,78 @@ def test_multi_record_alignment_keeps_verbatim_requirement():
     assert result.accepted and result.citation_indices == (1, 0)
     assert not verify_answer(q, draft.replace("logs", "records"), docs).accepted
     assert not verify_answer(q, docs[1] + " [S2]", docs).accepted
+
+
+@pytest.mark.parametrize(
+    ("question", "wrong", "right"),
+    [
+        ("What was the final cost of disposal?", "Disposal took 20 hours.", "Disposal cost €450."),
+        (
+            "When did the second pump open?",
+            "The first pump opened in June.",
+            "The second pump opened in July.",
+        ),
+        (
+            "Which unit is used at Delta?",
+            "Mass at Echo is reported in kg.",
+            "Mass at Delta is reported in kg.",
+        ),
+        (
+            "What is the methane reading?",
+            "Carbon dioxide was measured at 400 ppm.",
+            "The CH4 reading was 14 ppm.",
+        ),
+        (
+            "Which contractor collected the bins?",
+            "Eastern inspected the bins.",
+            "Eastern collected the bins.",
+        ),
+        (
+            "When and where are logs checked?",
+            "Logs are checked in reception.",
+            "Logs are checked in reception every Monday.",
+        ),
+    ],
+)
+def test_near_match_requires_requested_attribute(question, wrong, right):
+    # Reversing record order must not influence which detail is accepted.
+    for sources in ([wrong, right], [right, wrong]):
+        for text in sources:
+            tag = sources.index(text) + 1
+            assert verify_answer(question, f"{text} [S{tag}]", sources).accepted == (text == right)
+
+
+def test_repair_requires_two_unique_verbatim_answers_and_keeps_source_order():
+    from backend.app.services.answer_checks import verify_with_repair
+
+    sources = ["The west tank is checked weekly.", "The east tank is checked daily."]
+    question = "How often is the east tank checked? How often is the west tank checked?"
+    text = sources[1] + " " + sources[0]
+    assert not verify_answer(question, text, sources).accepted
+    result = verify_with_repair(question, text, sources)
+    assert result.accepted and result.repaired and result.citation_indices == (1, 0)
+    assert result.answer == sources[1] + " [S1] " + sources[0] + " [S2]"
+    for bad in [text.replace("daily", "monthly"), text + " [S2]", sources[0], text + " [S9]"]:
+        assert not verify_with_repair(question, bad, sources).accepted
+    assert not verify_with_repair(question.replace("west", "north"), text, sources).accepted
+    assert not verify_with_repair(question, text, [text, text]).accepted
+    assert not verify_with_repair("How often is the west tank checked?", text, sources).accepted
+
+
+def test_generation_repair_opt_in_and_original_label_numbering():
+    from backend.app.services.answer_checks import generate_checked
+    from ml.inference.retrieval import Source
+
+    q = "How often is the east valve checked? How often is the west valve checked?"
+    src = [
+        Source("a", "1", "The west valve is checked every 12 hours."),
+        Source("b", "2", "The east valve is checked every 3 hours."),
+    ]
+    raw = src[1].quote + " " + src[0].quote
+    strict, changed = generate_checked(q, src, lambda _: raw)
+    assert strict.status == "unsupported" and not changed
+    checked, changed = generate_checked(q, src, lambda _: raw, allow_repair=True)
+    assert changed and checked.status == "candidate"
+    assert checked.answer == src[1].quote + " [S2] " + src[0].quote + " [S1]"
+    result = verify_answer(q, checked.answer, [s.quote for s in src])
+    assert result.accepted and result.citation_indices == (1, 0)

@@ -1,26 +1,20 @@
 # AI assistance and review
 
-OpenAI Codex assisted with the ESG Copilot implementation, including backend services, the web interface, training notebooks, evaluation scripts, automated tests and documentation. The developer directed milestones and owns source control and submission decisions.
+The developer directed the project, operated the hosted GPU sessions and controls source delivery. Two coding assistants contributed to the implementation.
 
-## Evidence and limits
+| Tool | Work performed | Review and corrections |
+|---|---|---|
+| OpenAI Codex | Backend and web development, training workflows, evaluation tools, tests and documentation | Checked generated code against the brief, local artifacts and regression results. Corrected export handling, evaluation coverage, privacy boundaries and reporting. |
+| Gemini in Antigravity | Studio, adapter serving, evaluation jobs, registry, deletion, splitting, feedback, dashboard and documentation | Follow-up integration checks covered queued grading, rollback, parent lineage, quotas, feedback visibility and telemetry. |
 
-- [Training records](TRAINING.md) distinguish measured hosted runs (including the synthetic Colab T4 tenant checkpoint-resume trial) from proposed production work.
-- [Evaluation](docs/evaluation.md) separates model-only answers from retrieval, application controls and arithmetic. The qualitative judgments were AI-assisted and need independent human review. Passing application tests does not establish factual accuracy.
-- [Training Studio](docs/training_studio.md) generates draft examples using templates and source excerpts. An administrator must verify permission, provenance, relevance and answer support before approval.
-- Private source files, evaluation cases, local credentials and weights belong outside Git. The documented default login is for a loopback demo only.
+## Evaluation disclosure
 
-## Human review before submission
+Codex assessed 104 development cards with prior knowledge of the project. The [AI-assisted results](docs/evaluation.md#priority-5--ai-assisted-development-review) are separate from independent grades. Browser fixtures use synthetic reports and decisions. They test the workflow and cannot establish model quality.
 
-No independent sign-off is claimed. Review the changes and generated examples, reproduce the documented setup and tests, inspect incorrect answers and access boundaries, verify source licenses and artifact digests, and check the final submission for secrets and private files.
+Studio also generates draft examples from templates and source excerpts. An authorized reviewer must check source rights, accuracy, relevance and support before approval.
 
-## Release workflow review
+AI-assisted follow-up work covered requested-detail checks, optional citation repair, archived draft replay, search profiling and regression tests. The replay used previously inspected cases. Independent grading remains open.
 
-Gemini in Antigravity assisted with registry, grading, deletion, dataset splitting, notebook handoff, feedback review, analytics and documentation. Codex reviewed those changes and corrected export boundaries, frozen test coverage, parent verification, quota checks, feedback privacy and telemetry. Codex audited the integration, tightened rollback and history handling, updated browser routing and extended synthetic tests. Human review remains open for the changes, evidence quality, source permissions and final claims. Synthetic fixture values are excluded from model results.
+## Developer review
 
-## Final integration
-
-Antigravity assisted with tenant inference, citation checks, evaluation scheduling, dashboard changes and submission materials. Codex reviewed the integration and corrected queued grading, the browser baseline fixture, mobile overflow and test pacing. Independent grading and developer sign-off remain outstanding.
-
-## Priority 5 grading disclosure
-
-Codex assessed the 104 development response cards against supplied evidence at the developer's request. These are AI judgments, with prior knowledge of the project and earlier failure analysis. The human forms remain ungraded. The [AI-assisted review](docs/evaluation.md#priority-5--ai-assisted-development-review) is separate from independent human evaluation and cannot authorize release.
+Human sign-off is pending. Before submission, confirm the contribution summary, inspect code and incorrect answers, verify source permissions and review the private delivery inventory. Do not include credentials, raw evaluation material or weights in the repository.

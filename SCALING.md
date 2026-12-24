@@ -17,6 +17,43 @@ Each row below covers 32 closed-loop requests after one warm-up. QPS uses wall t
 
 Search is the first observed scaling concern. At four clients p95 grew 11.6 times as visible rows grew 30 times. [Retrieval](backend/app/services/retrieval.py) materializes authorized passages and rebuilds a lexical index per query. Profile SQL fetch, object construction and ranking separately before attributing exact costs. This short, single-machine run excludes external HTTP, browser rendering, generation and sustained traffic. It cannot establish chat throughput, availability or production sizing.
 
+## Repeat measurement · 24 December 2026
+
+The same driver completed another 192 requests without a failed check. This is an in-process measurement with embeddings and model inference disabled.
+
+| Endpoint | Visible rows | Clients | QPS | Median ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Overview | 50 | 4 | 180.71 | 16.8 | 54.2 |
+| Search | 50 | 1 | 129.85 | 6.9 | 13.0 |
+| Search | 50 | 4 | 275.74 | 14.0 | 17.2 |
+| Overview | 1,500 | 4 | 74.09 | 50.1 | 74.3 |
+| Search | 1,500 | 1 | 26.53 | 31.3 | 59.1 |
+| Search | 1,500 | 4 | 26.77 | 152.4 | 201.9 |
+
+An earlier run that day measured 30.19 QPS and 148.5 ms p95 for four clients searching 1,500 rows. The variability makes a single short run a poor capacity estimate. Compare repeated runs on the same machine and profile ranking, SQL and serialization independently.
+
+### Search after reducing database reads
+
+For non-prose search, rank authorized IDs and text first. Fetch complete citation records for the top two and recheck access and text. This avoids building full objects for every candidate. The lexical index is still rebuilt per request.
+
+| Endpoint | Visible rows | Clients | QPS | Median ms | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Overview | 50 | 4 | 199.99 | 15.8 | 48.7 |
+| Search | 50 | 1 | 128.43 | 7.7 | 9.0 |
+| Search | 50 | 4 | 254.23 | 15.1 | 22.9 |
+| Overview | 1,500 | 4 | 79.31 | 46.1 | 67.5 |
+| Search | 1,500 | 1 | 68.73 | 11.8 | 35.7 |
+| Search | 1,500 | 4 | 95.81 | 34.2 | 68.5 |
+
+All 192 checks passed. Compared with the preceding repeat at four clients, search p95 fell from 201.9 to 68.5 ms at 1,500 rows but rose from 17.2 to 22.9 ms at 50 rows. Repeat across corpus sizes before choosing an indexing strategy.
+
+### Proposed deployment test
+
+1. Use an authorized staging environment with synthetic tenants, distinct access groups and a separate load generator. Start with a low-rate smoke test. Stop on any isolation failure.
+2. Exercise search, streaming chat, ingestion and comparison jobs together. Report cold and warm adapters separately. Measure time to first verified content, completion p95, errors, queue age and generator coverage.
+3. Ramp toward the brief’s 200 QPS peak only with capacity and monitoring in place. Check the two-second first-content and ten-second completion objectives. Repeat with a worker restart, model unavailability and revoked access.
+4. Verify per-tenant quotas and recovery after overload. Monitor uptime over a representative period before making an availability claim.
+
 ## Capacity plan
 
 Design targets are 1,000 tenants, 50,000 users, one million documents, up to 100,000 examples per tenant, 200 training jobs per day and one million questions per day. That implies 11.6 average QPS and a 200 QPS peak about 17 times higher. At a hypothetical five-second mean service time, sustained peak traffic would require about 1,000 requests in flight. Benchmark the actual mix before choosing replica counts.

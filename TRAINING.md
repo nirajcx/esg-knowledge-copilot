@@ -122,7 +122,7 @@ The [50-case paired evaluation](docs/evaluation.md) covers closed-book inference
 
 [Training Studio](docs/training_studio.md) exports a private reviewed snapshot and [notebook 04](ml/notebooks/04_tenant_adapter.ipynb). All three safety switches (`FREE_INTERACTIVE_GPU`, `APPROVED_PRIVATE_HANDOFF`, `RUN_TRAINING`) default to `False`. No remote GPU scheduler exists; Google Colab/Kaggle execution remains manual and operator-authorized.
 
-As of Priority 8B (24 December 2026), notebook 04 (`SHA-256: 7276eb7ed0b21a391298c58e29d276921f85a0e69216d743ebbde2edd44320bd`, statically validated only — not yet executed on a hosted GPU) supports both:
+Notebook 04 (`SHA-256: 7276eb7ed0b21a391298c58e29d276921f85a0e69216d743ebbde2edd44320bd`, shared_sft verified on a hosted T4, shared_cpt checked locally only) supports both:
 - **`fresh_base`** (default): trains a fresh rank-8 LoRA on the pinned `Qwen/Qwen2.5-1.5B-Instruct` base (`989aa7980e4cf806f80c7fef2b1adb7bc71aa306`).
 - **Verified shared parent initialization** (`shared_sft` or `shared_cpt`): requires setting `PARENT_ADAPTER_DIR` to the local private parent directory; verifies `adapter_model.safetensors` SHA-256, `base_model_name_or_path`, `revision`, `peft_type="LORA"`, `r=8`, `lora_alpha=16` and `target_modules={"q_proj","v_proj"}` before loading with `is_trainable=True`.
 
@@ -175,6 +175,8 @@ Three additional authorized free **Tesla T4** runs completed with SHA-256 verifi
 |---|---|---:|---:|---:|---:|---|
 | SFT V3 (`5ea3e98bcd679b27`, token-wt, `lr=5e-5`, `3 ep`) | `81c0a479...3464` | `241` / `419.1s` / `2.20 GiB` | `0.5745 → 0.1204` | **`10/10`** | `5/10` | Blocked |
 | SFT V4 (`5ea3e98bcd679b27`, equal/ex, `lr=5e-5`, `3 ep`) | `6b88e462...aec37` | `241` / `444.9s` / `2.20 GiB` | `0.5745 → 0.0752` (`near_match: 0.155`) | **`10/10`** | `3/10` | Blocked |
-| Tenant Run B (`dd157eae-...`, NB04 `7276eb7e...20bd`, **`shared_sft`**) | `e8a7f9e4...d25d` | `8` / `18.1s` / `2.002 GiB` | Train loss `0.1326 → 0.0754` | N/A | N/A | Studio `Lineage Intact`, `4/4` local comparison ready for human review |
+| Tenant Run B (`dd157eae-...`, NB04 `7276eb7e...20bd`, **`shared_sft`**) | `e8a7f9e4...d25d` | `8` / `18.1s` / `2.002 GiB` | Train loss `0.1326 → 0.0754` | N/A | N/A | Studio `Lineage Intact`, `4/4` comparisons ready for review, zero model calls |
 
-*Note:* The equal per-example weighting ablation (V3 → V4) cut `near_match` validation loss **11.5×** (`1.790 → 0.155`) and `comparison` guard leaks in half (`4/6 → 2/6`). Remaining `0/10` unseen `NOT_FOUND` recall indicates a negative data-diversity bottleneck (`24` unique `EXTRA` train negatives). Cross-session resume on revised NB04 was not separately re-triggered in the 8-step `shared_sft` trial (step-8 `resume.pt` `a8e030ad...cdd6` created and verified).
+*Note:* The equal per-example weighting ablation (V3 → V4) cut `near_match` validation loss **11.5×** (`1.790 → 0.155`) and `comparison` guard leaks in half (`4/6 → 2/6`). Remaining `0/10` unseen `NOT_FOUND` recall motivates testing more diverse negatives (`24` unique `EXTRA` train negatives). Cross-session resume on revised NB04 was not separately re-triggered in the 8-step `shared_sft` trial (step-8 `resume.pt` `a8e030ad...cdd6` created and verified).
+
+The V3/V4 negative counts above use the original guard. The [later replay](docs/evaluation.md#guard-replay) changed verification only. No weights changed.

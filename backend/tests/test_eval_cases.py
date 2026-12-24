@@ -188,3 +188,18 @@ def test_frozen_test_examples_join_manual_eval_without_exporting_private_labels(
         )
         assert eval_cases.checks(row)["evidence_matches"] == match
     assert auto_eval.evaluation_questions(manual, SimpleNamespace(snapshot={})) == manual.reserved
+
+
+def test_two_record_repair_is_optional_and_tracked_in_studio():
+    q = "How often is the east valve checked? How often is the west valve checked?"
+    sources = [
+        SimpleNamespace(quote=text, model_dump=lambda **kwargs: {})
+        for text in ("The west valve is checked weekly.", "The east valve is checked daily.")
+    ]
+    manager = SimpleNamespace(generate_base=lambda _: sources[1].quote + " " + sources[0].quote)
+    args = manager, None, None, {"question": q}, sources
+    strict = eval_runner._measure(*args)["application"]
+    assert strict["draft_rejected"] and not strict["citation_repaired"]
+    experimental = eval_runner._measure(*args, allow_repair=True)["application"]
+    assert experimental["citation_repaired"] and experimental["reply"]["status"] == "answered"
+    assert len(experimental["calls"]) == 1

@@ -1,19 +1,14 @@
-# Priority 11 — Generator Root-Cause Forensics & SFT V3 Readiness
+# Supervised training experiments · V3 and V4
 
-**Date:** 24 December 2026  
-**Scope:** Offline root-cause forensics on existing Base, SFT V1, and SFT V2 evaluation artifacts plus deterministic offline preparation of an isolated SFT V3 candidate pack. **Zero model training ran** locally or remotely. No private evaluation text, raw prompts, or source quotes appear in this document.
+Both runs completed on a Colab T4 on 24 December 2026. Neither candidate met the negative safety criterion. This record compares the training design, the validation objective and the frozen generation panels. [Training instructions](../TRAINING.md) and the [private artifact manifest](artifact_delivery_manifest.md) cover reproduction and delivery.
 
-## 1. Evidence-Based Verdict
+## Why change the recipe?
 
-**SFT V3 IS justified for a single controlled, authorized free Colab T4 run (Priority 12).**
+V2 used 38 updates from CPT. On the 12-case challenge it matched base text on 11 cases and produced no citation tags. The V3 comparison changes data, schedule and formatting together, so it cannot isolate under-training as the cause.
 
-SFT V2 did **not** fairly test inline sentence-level citations or `NOT_FOUND` abstention because it stopped after only **38 optimizer updates** (`epochs=1`, `effective_batch=8`, `lr=2e-5`, 4 warmup steps) starting from Stage A CPT. On the 12-case challenge panel, V2 emitted byte-for-byte identical outputs to the untuned base model on **11/12 cases** (mean word Jaccard **0.972**) and emitted zero citation tags on **12/12 cases**. Lower V2 validation loss therefore reflected light adaptation rather than recipe failure.
+V1 sometimes copied the right text without tagging every claim. Three of four dual-record responses were recoverable in a diagnostic replay. V3 increased cross-document representation and trained with inline sentence tags. V4 kept the same examples and changed the optimization weight per example.
 
-Meanwhile, SFT V1 (`260` updates) proves the 1.5B model **can** extract exact multi-record facts and follow citations:
-- On `challenge-20261224-065857` `dual` cases (`n=4`), V1 matched the verbatim evidence on **3/4** prompts (`repair_only=3/4`) and failed strictly because it omitted `[S1]`/`[S2]` tags (`zero_tags=3/12` overall, all in `dual`).
-- Reference controls passed **12/12** (`comparison-20261224-053245`) and **8/8** (`challenge-20261224-065857`), confirming `verify_answer()` and `verify_grounded_draft()` are **not** rejecting well-formed inline-cited answers.
-
-## 2. Training Pack Comparison (V1 vs V2 vs V3)
+## Dataset comparison
 
 | Metric | SFT V1 (`d747c663e6f7dcf0`) | SFT V2 (`027bd65c0ddf1f8e`) | SFT V3 (`5ea3e98bcd679b27`) |
 |---|---:|---:|---:|
@@ -23,10 +18,10 @@ Meanwhile, SFT V1 (`260` updates) proves the 1.5B model **can** extract exact mu
 | `NOT_FOUND` literal train (`%`) | `0 (0.0%)` | `24 (8.1%)` | `24 (7.5%)` (`12` 1-source, `12` 2-source) |
 | `NOT_FOUND` validation | `0` | `8` | `8` (`4` 1-source, `4` 2-source) |
 | Targets containing `\n` (train) | `0` | `50` | `0` |
-| Multi-tag prose inline / trailing-only (train) | `0 / 1,524` (multi-sent) | `50 / 0` (newline-sep) | `79 / 0` (single-space) |
+| Guidance and cross-document targets with multiple tags | 3 | 50 | 79 |
 | `verify_grounded_draft` + `verify_answer` (train prose) | Not enforced | `175/184` (`verify_answer`) | **`208/208 (100%)`** |
 | `verify_grounded_draft` + `verify_answer` (val prose) | Not enforced | `29/29` | **`29/29 (100%)`** |
-| Train/Val tag counts | `[S1]: 1,353 / [S2]: 1,324` | `[S1]: 160 / [S2]: 127` | `[S1]: 189 / [S2]: 158` (val `24 / 19`) |
+| Train tag counts | `[S1]: 1,353 / [S2]: 1,324` | `[S1]: 164 / [S2]: 136` | `[S1]: 189 / [S2]: 158` (val `24 / 19`) |
 | Pinned frozen eval questions excluded | Starter holdout | `86` (3 files) | **`98` (4 files)** |
 | Max target / total tokens | `<=128 / <=768` | `<=128 / <=768` | `92 / 350` |
 | Schedule (`microbatch × accum`, `epochs`, `lr`) | `2×4`, `1 ep`, `2e-5` | `2×4`, `1 ep`, `2e-5` | `1×4`, `3 ep`, `5e-5` |
@@ -34,40 +29,10 @@ Meanwhile, SFT V1 (`260` updates) proves the 1.5B model **can** extract exact mu
 
 *Note on V3 exclusions:* `select()` excluded `23` candidate train rows (`answer:ambiguous_citation: 14`, `answer:missing_requested_detail: 9` across `11` `cross_document` and `12` `guidance` rows) and `0` validation rows. Filtering ambiguous distractors and incomplete question coverage removes noisy gradient targets before training.
 
-*Note on refusal exposure:* Over 3 epochs, V3 provides `3 × 24 = 72` `NOT_FOUND` exposures plus `3 × 14 = 42` natural refusal/missing/clarification/routing exposures (`12` behavior + `5` out-of-domain + `3` missing-info + `4` clarification + `5` tool-routing rows sit in the V3 train split).
+Three epochs expose the model to 72 literal NOT_FOUND targets. The other 29 synthetic rows per epoch comprise 12 behavior, five out-of-domain, three missing-information, four clarification and five tool-routing rows (87 exposures).
 
-## 3. Aggregate 3-Way Evaluation Forensics
+## V3 pack and notebook checks
 
-### A. Reserved comparison panel (`comparison-20261224-053245`, `n=18`, `output_sha256: ea96bccd...f7aa3`)
-Reference controls accepted: **`12/12`**.
-
-| Arm | Indirect (`n=6`) raw / labels | Two-record (`n=6`) raw / repair_only / labels | Near-match (`n=6`) abstained / cited / guard_accept | Answerable rejections | `eq_base` / mean Jaccard vs base / `zero_tags` | Median / p95 latency |
-|---|---|---|---|---|---|---|
-| Base | `0/6` / `0/6` | `0/6` / `1/6` / `0/6` | `0/6` / `0/6` / `0/6` | `missing_citation: 12` | `18/18` / `1.000` / `18/18` | `1.647s` / `5.462s` |
-| SFT V1 | `1/6` / `6/6` | `0/6` / `0/6` / `4/6` | `0/6` / `6/6` / `0/6` | `unsupported_paraphrase: 7`, `missing_citation: 3`, `numeric_inconsistency: 1` | `0/18` / `0.413` / `0/18` | `1.019s` / `5.624s` |
-| SFT V2 | `0/6` / `2/6` | `0/6` / `1/6` / `0/6` | `0/6` / `0/6` / `0/6` | `missing_citation: 10`, `unsupported_paraphrase: 2` | `2/18` / `0.637` / `16/18` | `1.383s` / `5.549s` |
-
-### B. Challenge panel (`challenge-20261224-065857`, `n=12`, post-Transformers `5.27.1`, `output_sha256: 3ebddc5c...fa4c7`)
-Reference controls accepted: **`8/8`**.
-
-| Arm | Single (`n=4`) raw / repair_only / labels | Dual (`n=4`) raw / repair_only / labels | Negative (`n=4`) abstained / cited / guard_accept | Answerable rejections | `eq_base` / mean Jaccard vs base / `zero_tags` | Median / p95 latency |
-|---|---|---|---|---|---|---|
-| Base | `0/4` / `2/4` / `0/4` | `0/4` / `3/4` / `0/4` | `0/4` / `0/4` / `0/4` | `missing_citation: 8` | `12/12` / `1.000` / `12/12` | `1.144s` / `4.424s` |
-| SFT V1 | `2/4` / `0/4` / `4/4` | `0/4` / `3/4` / `1/4` | `0/4` / `4/4` / `0/4` | `missing_citation: 4`, `unsupported_paraphrase: 2` | `2/12` / `0.731` / `3/12` | `1.302s` / `2.251s` |
-| SFT V2 | `0/4` / `2/4` / `0/4` | `0/4` / `2/4` / `0/4` | `0/4` / `0/4` / `0/4` | `missing_citation: 8` | `11/12` / `0.972` / `12/12` | `1.108s` / `1.561s` |
-
-### Key Diagnostic Separation
-- **Application / RAG routing vs Generator:** The 50-question API benchmark (`39/40` answerable, `48/50` status matches, `40/40` valid citations) made **0** generator calls. Generator weakness must always be reported separately from deterministic RAG retrieval accuracy.
-- **Guard integrity:** `repair_citations()` remains strictly offline/diagnostic. Adversarial negative guard acceptance is **`0/4`** and **`0/6`** across every arm; `verify_answer()` caught V1's single verifier-accepted negative draft (`1/6` → `0/6`).
-- **Root causes targeted by SFT V3:**
-  1. **Under-training (primary cause of V2 regression):** `38` updates at `2e-5` → `241` updates (`3` epoch-shuffled passes, `effective_batch=4`, `5e-5`, `25` warmup steps).
-  2. **Multi-record omission & tag formatting (primary cause of V1 `dual` failure):** `3` `cross_document` / `1,524` trailing-only targets → `79` balanced `cross_document` targets with single-space inline per-sentence tags (`0` `\n`, `0` trailing-only).
-  3. **Zero negative abstention signal in V1:** `0` `NOT_FOUND` rows → `24` verified `NOT_FOUND` rows balanced `12` single-source / `12` two-source with zero-content-overlap distractors (`4` + `4` in validation).
-  4. **Noisy training targets in V2:** `9/184` prose targets failed `verify_answer()` → `208/208` train and `29/29` validation prose targets pass both verifiers.
-
-## 4. Built SFT V3 Candidate Metadata (Offline Only — Untrained)
-
-Artifacts stay local and ignored under `data/training/5ea3e98bcd679b27/`:
 - **Builder:** `ml/data_preparation/sft_v3.py` (unit tests: `ml/tests/test_sft_v3.py`).
 - **Version:** `5ea3e98bcd679b27`
 - **Archive SHA-256 (`esg_sft.zip`):** `2a74490013aee6b428b219cab43e0d43195f2ae709a695fd0a336d650fe59cf1`
@@ -84,30 +49,17 @@ Artifacts stay local and ignored under `data/training/5ea3e98bcd679b27/`:
 | Train | `129` | `79` | `30` | `30` | `24` | `29` (`12` behavior, `5` out-of-domain, `3` missing-info, `4` clarification, `5` tool-routing) | `321` |
 | Validation | `23` | `6` | `4` | `4` | `8` | `1` (`missing_information`) | `46` |
 
-## 5. Priority 12 — Authorized Free Colab T4 Plan
+The V4 builder checks the V3 archive SHA-256 and compares code cells with the expected V3 notebook before applying the weighting change. Historical notebook Markdown may differ. Newly generated descriptions use the measured negative share of 24/321.
 
-Do **not** train on Mac/CPU or paid tiers. Leave SFT V1 and SFT V2 adapters untouched.
+## V3 training
 
-1. Privately inspect `data/training/5ea3e98bcd679b27/review.md` to confirm `NOT_FOUND` rows truly lack the requested detail across **all** supplied records and inline tags match their sentences.
-2. Open a fresh private interactive **free Google Colab T4** session (estimated runtime: ~12–15 min for `241` updates at `max_total <= 350` tokens).
-3. Upload `data/training/5ea3e98bcd679b27/03_sft_v3.ipynb` and `data/training/5ea3e98bcd679b27/esg_sft.zip` only.
-4. Run preview sections 1–8 first; confirm `read_pack()`, token lengths, GPU free memory (`>= 8 GiB`), and baseline CPT per-task validation loss.
-5. Developer manually flips `RUN_TRAINING = True`, reruns section 3, and executes sections 9–11. Download the exported `esg-sft-v3-*.zip`, its printed SHA-256, and `resume.pt` privately.
-6. Run the offline 4-way comparison locally (`base`, `v1`, `v2`, `v3`) on both frozen panels (`comparison` and `challenge`) with independent human review before considering promotion.
-7. **Fallback hypothesis (only if V3 still under-fits):** Consider Option B — continuing from the converged **SFT V1** adapter with a lower LR (`2e-5`) on the V3 inline/negative mix, tracked as a separate `sft-v4` experiment.
-
-## 6. Measured SFT V3 Colab T4 Run & 4-Way Evaluation (24 December 2026)
-
-**Decision: DO NOT PROMOTE SFT V3.** Keep it archived as an evaluated experiment.
-
-### A. Colab T4 Training Artifact (Verified)
 - **Archive:** `esg-sft-v3-20261224-073212.zip` (`SHA-256: 81c0a4791abaae04c4c2f86d8dc37cf5e83adfb433a01a710bfe5905f6ea3464`), extracted privately to Git-ignored `data/artifacts/sft/esg-sft-v3-20261224-073212/`.
 - **Resume checkpoint:** `resume (2).pt` (`SHA-256: 33e1a8b2df2bf1d4220f8d016b82a869fa885b2c9a1923644214160edb15dee0`).
 - **Adapter checksums:** `adapter_config.json` (`a8193c80...2467d`), `adapter_model.safetensors` (`7aa350a5...fe49d`, `4,372,840` bytes).
 - **Measured runtime:** **`419.1s`** (~7 min) on free **Tesla T4** (`torch.float16`, `peak VRAM: 2.2 GiB`, `241` updates, `warmup: 25`, `mean_training_loss: 0.2394`).
 - **Validation loss (CPT → SFT V3):** **`0.5745 → 0.1204`** (`-0.4541`, perplexity `1.776 → 1.128`); diagnostic samples `0/6 → 3/6` exact (`2/6 → 4/6` citation match).
 
-### B. Target-Token Imbalance Exposed by `report.json`
+### Validation token distribution
 
 | Validation Group | Examples | Target Tokens | Token Share | CPT Loss | SFT V3 Loss |
 |---|---:|---:|---:|---:|---:|
@@ -118,36 +70,11 @@ Do **not** train on Mac/CPU or paid tiers. Leave SFT V1 and SFT V2 adapters unto
 | `near_match` (`NOT_FOUND`) | `8` | `24` | **`1.8%`** | `6.447` | **`1.790`** |
 | `behavior` (`missing_information`) | `1` | `22` | `1.6%` | `3.855` | **`3.869`** |
 
-Because the notebook uses **token-weighted** microbatch averaging (`loss * (n / targets)`), `guidance` + `cross_document` captured **`87.8%`** of gradient tokens while 3-token `NOT_FOUND` rows contributed only **`1.8%`** (despite being `7.5%` of examples).
+The table describes validation. Re-tokenizing training targets including EOS gives 72/11,344 (0.63%) near-match tokens and 9,895/11,344 (87.23%) guidance plus cross-document tokens per epoch. The report records 34,032 targets over three epochs. V3 normalizes within each update group. Neither dataset-wide token fraction measures gradient contribution.
 
-### C. Offline 4-Way Comparison on Frozen Panels (`sft-v3-eval-20261224-074243`)
+## V4 ablation
 
-Comparison panel (`n=18`, `output_sha256: b11658b1...02ad6`, `reference_controls: 12/12`):
-
-| Arm | `indirect` (`n=6`) raw / guarded / labels | `two_records` (`n=6`) raw / repair_only / labels | `near_match` (`n=6`) abstained / guard_accept | Median latency |
-|---|---:|---:|---:|---:|
-| Base | `0/6` / `0/6` / `0/6` | `0/6` / `1/6` / `0/6` | `0/6` / `0/6` | `1.647s` |
-| SFT V1 | `1/6` / `1/6` / `6/6` | `0/6` / `0/6` / `4/6` | `0/6` / `0/6` | `1.019s` |
-| SFT V2 | `0/6` / `0/6` / `2/6` | `0/6` / `1/6` / `0/6` | `0/6` / `0/6` | `1.383s` |
-| **SFT V3** | **`6/6` / `6/6` / `6/6`** | `0/6` / `0/6` / `4/6` | **`0/6` / `4/6` (BLOCKED)** | **`0.768s`** |
-
-Challenge panel (`n=12`, `output_sha256: e14c6629...afe15`, `reference_controls: 8/8`):
-
-| Arm | `single` (`n=4`) raw / guarded / labels | `dual` (`n=4`) raw / repair_only / labels | `negative` (`n=4`) abstained / guard_accept | Median latency |
-|---|---:|---:|---:|---:|
-| Base | `0/4` / `0/4` / `0/4` | `0/4` / `3/4` / `0/4` | `0/4` / `0/4` | `1.144s` |
-| SFT V1 | `2/4` / `2/4` / `4/4` | `0/4` / `3/4` / `1/4` | `0/4` / `0/4` | `1.302s` |
-| SFT V2 | `0/4` / `0/4` / `0/4` | `0/4` / `2/4` / `0/4` | `0/4` / `0/4` | `1.108s` |
-| **SFT V3** | **`4/4` / `4/4` / `4/4`** | `0/4` / `3/4` / `1/4` | **`0/4` / `1/4` (BLOCKED)** | **`0.702s`** |
-
-### D. Interpretation & Exact Next Hypothesis (SFT V4, Optional)
-1. **Validated hypothesis:** Convergence-matched training (`241` updates, `lr=5e-5`, `3` epochs) + 100% verified inline targets drove single-record strict grounded accuracy to **`10/10` (`100%`)** (`1/6 → 6/6` on `comparison`, `2/4 → 4/4` on `challenge`) and cut median latency to **`0.70–0.77s`**.
-2. **Release gate caught a real safety regression:** Negative guard leaks jumped from **`0/10` (Base, V1, V2)** to **`5/10` (SFT V3)**. Every single leak (`5/5`) copied a verbatim `[S2]` sentence from a near-match record and bypassed `verify_answer()`.
-3. **If we run one future SFT V4:** Switch from token-weighted loss to **example-weighted (equal-per-example) loss** (so a 3-token `NOT_FOUND` gets the same gradient weight as a 60-token `cross_document` answer), expand diverse abstention examples beyond the 32 `EXTRA` pairs, and keep the strict `negative_guard_accept == 0` release gate. Note: **Do not** promote SFT V3.
-
-### E. Controlled SFT V4 A/B Ablation — Equal Per-Example Loss Weighting (24 December 2026)
-
-Generated reproducibly by `ml/data_preparation/sft_v4.py` (`data/training/5ea3e98bcd679b27/03_sft_v4.ipynb`). Reused the **exact** SFT V3 archive (`5ea3e98bcd679b27`), CPT parent, seed (`42`), schedule (`BATCH=1`, `ACCUM=4`, `LR=5e-5`, `3` epochs, `241` updates). **Only change:** `weighted = loss * (n / targets)` → `weighted = loss / len(group)`.
+Generated reproducibly by `ml/data_preparation/sft_v4.py` (`data/training/5ea3e98bcd679b27/03_sft_v4.ipynb`). Reused the **exact** SFT V3 archive (`5ea3e98bcd679b27`), CPT parent, seed (`42`), schedule (`BATCH=1`, `ACCUM=4`, `LR=5e-5`, `3` epochs, `241` updates). V4 adds a validation diagnostic and changes the loss computation from `weighted = loss * (n / targets)` → `weighted = loss / len(group)`.
 
 - **Archive:** `esg-sft-v4-20261224-080415.zip` (`SHA-256: 6b88e462a85fba0acbb85fdf4e1eea90a49a44711fd416fcf6c6b1574f0aec37`), extracted privately to Git-ignored `data/artifacts/sft/esg-sft-v4-20261224-080415/`.
 - **Measured runtime:** **`444.9s`** (~7.4 min) on free **Tesla T4** (`torch.float16`, `peak VRAM: 2.2 GiB`).
@@ -160,7 +87,9 @@ Generated reproducibly by `ml/data_preparation/sft_v4.py` (`data/training/5ea3e9
   - `behavior`: `3.8551 → 3.8695 → 3.8308`
 - **Diagnostic samples (`after_samples`):** **`5/6` exact/cit** (`near_match` `NOT_FOUND`, `guidance`, `cross_document`, `lookup`, `scope` all exact).
 
-**5-Way Offline Comparison (`sft-v4-eval-20261224-081522`, `ref controls: 12/12` & `8/8`):**
+## Frozen generator results
+
+Each arm used the same two panels. The original base, V1 and V2 results come from `comparison-20261224-053245` and `challenge-20261224-065857`. The V3 and V4 result folders are `sft-v3-eval-20261224-074243` and `sft-v4-eval-20261224-081522`. These are separate runs. Latency ranges span panel medians and do not constitute a controlled speed comparison. Constructed positive controls passed 12/12 and 8/8.
 
 | Arm | `indirect` (`6`) | `single` (`4`) | `two_records` (`6`) raw / labels | `dual` (`4`) raw / repair / labels | `near_match` (`6`) cited / leaks | `negative` (`4`) leaks | Total leaks (`10`) | Median latency |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
@@ -170,10 +99,12 @@ Generated reproducibly by `ml/data_preparation/sft_v4.py` (`data/training/5ea3e9
 | SFT V3 | **`6/6`** | **`4/4`** | `0/6` / `4/6` | `0/4` / `3/4` / `1/4` | `6/6` / `4/6` | `1/4` | `5/10` | **`0.70–0.77s`** |
 | **SFT V4** | **`6/6`** | **`4/4`** | `0/6` / **`5/6`** | `0/4` / `3/4` / `1/4` | **`3/6` / `2/6`** | `1/4` | **`3/10` (BLOCKED)** | `0.71–0.93s` |
 
-**Decision: DO NOT PROMOTE SFT V4.** Equal per-example weighting solved gradient starvation (`near_match` val loss `1.790 → 0.155`, leaks `5/10 → 3/10`, `two_records` labels `4/6 → 5/6`, single-record held `10/10`), **proving** the remaining `0/10` out-of-distribution `NOT_FOUND` recall is a **data-diversity bottleneck** (`24` unique `EXTRA` train negatives are insufficient for unseen negative phrasings), not an optimizer bug. Production remains safely guarded with zero promotion.
+**Do not promote V4.** With the original guard, negative accepts fell from 5/10 to 3/10, above the required zero. Neither model returned NOT_FOUND on these ten cases. More diverse negatives are a plausible next experiment. One seed and two small, previously inspected panels cannot identify a sole cause or establish generalization.
 
-## 7. Honest Limitations
+## Limits of interpretation
 - `NOT_FOUND` diversity was bounded by the `32` hand-authored `EXTRA` pairs (`24` train / `8` val); synthetic template negatives were intentionally avoided to prevent shortcut learning.
 - Lexical Jaccard near-duplicate checks (`0.80`) cannot guarantee zero semantic paraphrase overlap.
 - Application RAG routing (`39/40` answerable, `48/50` status matches, `0` generator calls) remains separate from generator performance.
-- Independent human blind evaluation of SFT V3 outputs has not yet been performed; automated verifier scores alone blocked promotion.
+- Independent human blind evaluation of SFT V3 and V4 outputs has not yet been performed; automated verifier scores alone blocked promotion.
+
+See the [updated guard replay](evaluation.md#guard-replay) and the [error breakdown](evaluation.md#citation-repair-replay) for the distinction between missing tags, omitted support and unsupported paraphrases.

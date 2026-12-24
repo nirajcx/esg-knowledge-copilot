@@ -64,3 +64,16 @@ def test_guard_results_are_separate_from_raw_verifier_and_reference_controls():
     assert reference_controls([ROW, negative]) == {"total": 1, "accepted": 1}
     positive = score(ROW, ROW["evidence"][1] + " [S2]")
     assert positive["raw_supported"] and positive["guarded_supported"]
+
+
+def test_guard_replay_rejects_duplicates_and_counts_wrong_support():
+    from ml.evaluation.replay_guard import evaluate
+
+    rows = [dict(ROW, support=[1, 2]), dict(ROW, id="other", support=[])]
+    outputs = [dict(id=r["id"], arm="test", answer=r["evidence"][1] + " [S2]") for r in rows]
+    counts = evaluate(rows, outputs)["counts"]
+    assert counts["multi"]["guard_unsupported"] == 1
+    assert counts["negative"]["with_repair_unsupported"] == 1
+    for bad in (outputs[:1], outputs[:1] * 2, [outputs[0], dict(outputs[1], arm="other")]):
+        with pytest.raises(ValueError, match="mixed"):
+            evaluate(rows, bad)

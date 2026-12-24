@@ -14,7 +14,7 @@ from sqlalchemy import insert, literal, select
 from backend.app.api.auth import DB, User, audit
 from backend.app.api.search import Question
 from backend.app.db.models import Account, ChatUsageEvent, SourceFile
-from backend.app.services.answer_checks import verify_answer
+from backend.app.services.answer_checks import generate_checked, verify_answer
 from backend.app.services.calculations import Calculation, CannotAnswer, Result, TableRow, calculate
 from backend.app.services.estimates import estimate_request, join_estimate, missing_evidence
 from backend.app.services.facts import ConflictingFacts, direct_fact
@@ -37,7 +37,6 @@ from ml.inference.adapters import (
     AdapterUnavailableError,
     ModelBusyError,
 )
-from ml.inference.local import respond
 from ml.inference.retrieval import Source
 
 router = APIRouter(prefix="/api", tags=["copilot"])
@@ -55,6 +54,7 @@ class Answer(BaseModel):
     request_id: UUID
     model_version: str | None = None
     used_generator: bool = False
+    citation_repaired: bool = False
     active_adapter: str | None = None
     serving_mode: Literal[
         "tenant_adapter",
@@ -379,10 +379,11 @@ def grounded(body, request, db, user):
 
         result = None
         try:
-            result = respond(
+            result, repaired = generate_checked(
                 q,
                 [Source("record", str(i), m.quote) for i, m in enumerate(matches, 1)],
                 _invoke,
+                allow_repair=settings.enable_citation_repair,
             )
         except AdapterUnavailableError as exc:
             fallback_reason = exc.code
@@ -413,6 +414,7 @@ def grounded(body, request, db, user):
                             answer=verified.answer,
                             sources=selected,
                             model_version=served_version,
+                            citation_repaired=repaired,
                         ),
                     )
                 fallback_reason = verified.reason

@@ -13,7 +13,7 @@ import {
   SlidersHorizontal,
   Upload,
 } from "lucide-react";
-import { api, problem, type Dataset, type Job } from "./client";
+import { api, apiResponse, problem, type Dataset, type Job } from "./client";
 
 type EvaluationCounts = {
   total: number;
@@ -344,6 +344,7 @@ type EvaluationResult = {
     string,
     {
       calls: number;
+      citation_repairs?: number;
       seconds: number;
       median_seconds?: number;
       p95_seconds?: number;
@@ -567,21 +568,8 @@ function Project({ group }: { group: Dataset }) {
   const mutate: Mutate = async (suffix, data, message, target) =>
     perform(async () => {
       if (suffix.endsWith("/export")) {
-        const res = await fetch(base + suffix, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(data),
-          cache: "no-store",
-        });
-        if (!res.ok) {
-          let detail = "Request failed";
-          try {
-            const err = (await res.json()) as { detail?: string };
-            if (err.detail) detail = err.detail;
-          } catch {}
-          throw Error(detail);
-        }
-        // Save raw server bytes so JS JSON.parse/JSON.stringify never strips ".0" from floats (e.g. 54.0 -> 54).
+        const res = await apiResponse(base + suffix, data, "POST");
+        // Preserve integer-valued floats such as 54.0 for the notebook digest.
         save("snapshot.json", await res.blob());
       } else {
         await api<unknown>(base + suffix, data);
@@ -2861,7 +2849,9 @@ function Version({
                     ` · attempt ${local.result.attempts}/${local.result.max_attempts ?? 3}`}
                   {" · "}
                   {local.result?.execution_completed
-                    ? "Ready for blinded review"
+                    ? local.generator_calls === 0
+                      ? "Ready for blinded review. No candidate generator calls. These cases cannot demonstrate adapter improvement."
+                      : "Ready for blinded review"
                     : local.result?.execution_error ||
                       "Refresh Studio to check progress."}
                 </p>
@@ -2910,6 +2900,7 @@ function Version({
               <div key={name}>
                 <p>
                   {name} · {stats.calls} generator calls ·{" "}
+                  {stats.citation_repairs ? `${stats.citation_repairs} citation repairs · ` : ""}
                   {stats.seconds.toFixed(2)} s ·{" "}
                   {Object.entries(stats.statuses)
                     .map(([status, n]) => status + " " + n)

@@ -1,10 +1,13 @@
-.PHONY: setup backend verify-db
+.PHONY: setup setup-all backend verify-db
 
 setup:
 	uv run --locked python -m scripts.init_env
 	docker compose up -d --wait db
 	uv run --locked alembic upgrade head
 	uv run --locked python -m scripts.seed_demo
+
+setup-all: setup
+	npm --prefix frontend ci
 
 backend: setup
 	uv run --locked python -m scripts.serve

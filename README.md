@@ -1,8 +1,17 @@
 # ESG Knowledge Copilot
 
-A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and private conversation history with checked sources, short follow-ups and feedback. The Next.js workspace includes sign-in, dashboard, document management and chat. The [Training Studio](docs/training_studio.md) supports admin review, versioned handoff and local result registration. Verified published tenant adapters can be loaded on demand on supported local Apple Silicon hardware. Training requires an interactive notebook. See the [final submission readiness audit](docs/final_submission_audit.md) for the latest requirement-by-requirement verification across Priorities 1–9B, measured test results and remaining manual items. See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
+A local workspace for answering ESG questions with checkable sources. The FastAPI service retrieves permitted records, computes emissions and verifies citations. The Next.js interface supports document review, chat, feedback and tenant training. Training runs in a separate interactive GPU notebook.
 
-See the [problems and answers register](problems_and_ans.md) for the 16-case investigation. Read the [engineering log and interview walkthrough](docs/engineering-log.md) for the problems encountered, design decisions, measured improvements and remaining submission gaps.
+| If you want to… | Start here |
+|---|---|
+| Understand the design and results | [Project report](docs/final_project_report.md) · [Architecture](ARCHITECTURE.md) |
+| Review the take-home requirements | [Coverage matrix](docs/assignment_compliance_matrix.md) · [Verification](docs/final_submission_audit.md) · [Handoff checklist](docs/submission_checklist.md) |
+| Trace a technical decision | [Engineering log](docs/engineering-log.md) · [Sixteen case investigations](problems_and_ans.md) |
+| Continue development | [Current status](PROGRESS.md) · [Training Studio](docs/training_studio.md) |
+
+## First-time setup
+
+With Python 3.12, uv, Make, Docker Compose v2, Node.js 24 and npm installed, start Docker and run `make setup-all` from the repository root. This initializes the database and demo accounts and installs both dependency sets. Start `uv run --locked python -m scripts.serve` and `npm --prefix frontend run dev` in separate terminals. This starts the local application without private model weights. The separate setup steps below cover backend-only use and model-enabled runs.
 
 ## Run the backend
 
@@ -73,7 +82,7 @@ ESG_TEST_BGE=1 ESG_TEST_POSTGRES=1 ESG_TEST_MPS=1 uv run --offline --locked --gr
 
 See [architecture](ARCHITECTURE.md), [ingestion](docs/ingestion.md), [sources and usage constraints](KNOWLEDGE_BASE.md) and [training measurements and reproduction](TRAINING.md). Training runs only in interactive free Colab or Kaggle GPU notebooks. Private files, evaluation cases and weights are excluded from Git.
 
-The [50-case paired evaluation](docs/evaluation.md) covers closed-book inference and the full chat API. Stage B remains experimental.
+For model-specific checks, follow the [evaluation protocol](docs/evaluation.md#protocol-and-reproduction). Keep raw outputs in the private evaluation directory.
 
 ## Dashboard and version comparison
 
@@ -89,11 +98,13 @@ See the [security review](SECURITY.md) for trust boundaries, current controls an
 
 ## Submission status
 
-**Finished.** Migrations through `0010` add scoped soft deletion (`0007`), durable evaluation execution (`0008`), structured feedback-to-draft review (`0009`) and scalar-only admin analytics (`0010`). Training Studio supports deterministic grouped splitting with leakage checks, `negative`/`missing_info`/`clarification` behavior examples, training quotas, token/time/VRAM estimates, verified shared-parent adapter lineage (`fresh_base`/`shared_sft`/`shared_cpt`), durable manual GPU handoff & failure recovery, blinded A/B grading, publication and rollback. The API exposes **49 OpenAPI 3.1.0 paths**. Use the [Studio guide](docs/training_studio.md) for workflows and blockers.
+**Implemented locally.** Migrations through `0010` add scoped soft deletion (`0007`), durable evaluation execution (`0008`), structured feedback-to-draft review (`0009`) and scalar-only admin analytics (`0010`). Training Studio supports deterministic grouped splitting with leakage checks, `negative`/`missing_info`/`clarification` behavior examples, training quotas, token/time/VRAM estimates, verified shared-parent adapter lineage (`fresh_base`/`shared_sft`/`shared_cpt`), durable manual GPU handoff & failure recovery, blinded A/B grading, publication and rollback. The API exposes **49 OpenAPI 3.1.0 paths**. Use the [Studio guide](docs/training_studio.md) for workflows and blockers.
 
 **Synthetic test coverage.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer and persists verified adapter weights in the local immutable store (`data/tenant_adapters/`). When inference is enabled and the artifact verifies, `serving_mode` reports `lora_on_demand` / `tenant_adapter`; otherwise it reports `registry_only_extractive` or `fallback_extractive` with `fallback_reason`. Only accepted generated text receives a generator `model_version`.
 
 **Missing.** Independent human grading on the blinded forms, recurring dependency scanning, [hosted multi-tenant capacity validation](SCALING.md), unattended GPU orchestration/scheduling (kept manual by project constraint), and physical blob purge remain open. Upgrade older databases with `uv run --locked alembic upgrade head`. Behavior examples are reviewed locally and excluded from the current GPU export. See the [security review](SECURITY.md) for dependency checks.
+
+**Measured limits.** The [V3 and V4 experiments](docs/sft_v3_readiness.md) each passed 10/10 single-record cases and 0/10 multi-record cases. The [revised guard](docs/evaluation.md#guard-replay) blocked the known negatives. Optional citation repair recovered three multi-record answers per model and defaults to off. Both remain experimental. The revised tenant notebook ran with a shared SFT parent on a synthetic dataset. Its four Studio comparisons used zero generator calls. See the [evaluation record](docs/evaluation.md) for separate inference results and the [delivery checklist](docs/submission_checklist.md) for handoff.
 
 ### Release API examples
 

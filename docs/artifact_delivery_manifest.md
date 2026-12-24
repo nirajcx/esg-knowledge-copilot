@@ -34,6 +34,16 @@
 | Synthetic tenant T4 `adapter_config.json` (`068f71ec...`) | 978 | `a9b1c0f1a6a80b5197c1b836d11e1097b2f872a24869c023f8a2d9423ebb49ad` | Verified outside Git |
 | Synthetic tenant T4 step-10 `resume.pt` | 13,210,047 | `94298a3384b3acf0f24716b09af26434f22f9c0c10ba5cd1ba569a1e31fdaeab` | Verified in [TRAINING.md](../TRAINING.md) |
 
+### Additional private artifacts
+
+| File | Bytes | SHA-256 | Scope |
+|---|---:|---|---|
+| `esg_sft.zip` | 4,099,543 | `2a74490013aee6b428b219cab43e0d43195f2ae709a695fd0a336d650fe59cf1` | Shared V3/V4 training pack |
+| `esg-sft-v3-20261224-073212.zip` | 4,128,732 | `81c0a4791abaae04c4c2f86d8dc37cf5e83adfb433a01a710bfe5905f6ea3464` | Experimental V3 |
+| `esg-sft-v4-20261224-080415.zip` | 4,134,038 | `6b88e462a85fba0acbb85fdf4e1eea90a49a44711fd416fcf6c6b1574f0aec37` | Experimental V4 |
+| `tenant-run-b-shared-sft.zip` | 16,201,604 | `e8a7f9e411c744fbc24880c3160fc7b765e60ff7732fc5147da391a69170d25d` | Synthetic shared_sft Run B |
+| `resume.pt` | 13,210,239 | `a8e030adcbcc8e0cfdcc9d008274fd976f5e3222297ff0d9b08725fe88b1cdd6` | Run B checkpoint, digest only |
+
 The experimental SFT v2 ZIP `esg-sft-v2-20261224-051448.zip` is 4,104,036 bytes. Local SHA-256 is `26a5a0c75fc606435a1bc1d2d5143e8bbfebdf0a6d2ec0983bbf529150f48876`. Adapter SHA-256 is `75b604321727195ae12391f729e51d715a8f1a39869b63cc1c530f3fa345c821`. No v2 optimizer recovery file is available locally.
 
 ## 4. Evaluation Result Artifacts (Ignored / Outside Git)

@@ -388,6 +388,7 @@ function Conversation({
               {t.response.status.replaceAll("_", " ")} · {t.response.mode}
               {t.response.serving_mode &&
                 ` · ${t.response.serving_mode.replaceAll("_", " ")}`}
+              {t.response.citation_repaired && " · Exact citations restored"}
               {t.response.model_version && ` · ${t.response.model_version}`}
               {t.response.fallback_reason &&
                 ` · fallback: ${t.response.fallback_reason.replaceAll("_", " ")}`}

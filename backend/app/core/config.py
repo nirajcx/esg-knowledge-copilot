@@ -32,6 +32,7 @@ class Settings(DatabaseSettings):
     api_password: SecretStr
     jwt_secret: SecretStr = Field(min_length=32)
     enable_inference: bool = False
+    enable_citation_repair: bool = False
     enable_shared: bool = False
     adapter_store_dir: str = ""
     max_loaded_adapters: int = Field(default=4, ge=1, le=16)
