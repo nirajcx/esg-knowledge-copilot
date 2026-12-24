@@ -183,6 +183,7 @@ def activity_row(rows, code, month, column):
             if r.fields.get("facility_code", "").casefold() == code.casefold()
             and r.fields.get("month") == month
             and column in r.fields
+            and str(r.fields[column]).strip() != ""
         ],
         "facility activity",
     )

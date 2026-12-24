@@ -82,3 +82,62 @@ class Index:
             hits.append((score, src))
         hits.sort(key=lambda item: item[0], reverse=True)
         return [src for score, src in hits[:limit] if score >= 0.60 * hits[0][0]]
+
+
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+
+
+def search_sources(sources, question, *, limit=2):
+    """Single-query BM25 without materializing full vocabulary df or non-matching Counters.
+
+    Produces identical ranking and scores to Index(sources).search(question, limit=limit)
+    with lower memory and CPU overhead and zero cross-request caching.
+    """
+    tokens = terms(question)
+    words = set(tokens)
+    if not words:
+        return []
+    docs = list(sources)
+    n_docs = len(docs)
+    if not n_docs:
+        return []
+    min_match = min(2, len(words))
+    candidates = []
+    df = dict.fromkeys(words, 0)
+    total_len = 0
+    for src in docs:
+        doc_tokens = [t for t in _TOKEN_RE.findall(src.quote.lower()) if t not in STOP]
+        doc_len = len(doc_tokens)
+        total_len += doc_len
+        seen_in_doc = set()
+        for t in doc_tokens:
+            if t in words:
+                seen_in_doc.add(t)
+        if not seen_in_doc:
+            continue
+        for w in seen_in_doc:
+            df[w] += 1
+        if len(seen_in_doc) < min_match or len(seen_in_doc) * 2 < len(words):
+            continue
+        counts = {w: doc_tokens.count(w) for w in seen_in_doc}
+        candidates.append((src, doc_len, counts))
+    if not candidates:
+        return []
+    avg = total_len / n_docs or 1
+    phrase = re.compile(r"\b" + r"\W+".join(tokens) + r"\b", re.I)
+    definition = re.match(r"\s*(?:what (?:is|are)|define|explain)\b", question, re.I)
+    weights = {w: math.log(1 + (n_docs - df[w] + 0.5) / (df[w] + 0.5)) for w in words}
+    hits = []
+    for src, doc_len, counts in candidates:
+        norm = 1.2 * (0.25 + 0.75 * doc_len / avg)
+        score = sum(weights[w] * counts[w] * 2.2 / (counts[w] + norm) for w in sorted(counts))
+        match = phrase.search(src.quote)
+        if match and len(words) > 1:
+            score *= 1.5
+            if definition and match.start() < 5:
+                score *= 3
+        if len(words) == 1 and f"({tokens[0]})" in src.quote.lower():
+            score *= 3
+        hits.append((score, src))
+    hits.sort(key=lambda item: item[0], reverse=True)
+    return [src for score, src in hits[:limit] if score >= 0.60 * hits[0][0]]

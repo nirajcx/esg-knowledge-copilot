@@ -47,6 +47,37 @@ For non-prose search, rank authorized IDs and text first. Fetch complete citatio
 
 All 192 checks passed. Compared with the preceding repeat at four clients, search p95 fell from 201.9 to 68.5 ms at 1,500 rows but rose from 17.2 to 22.9 ms at 50 rows. Repeat across corpus sizes before choosing an indexing strategy.
 
+## Production readiness hardening & repeated benchmarks · 24 December 2026
+
+All measurements below are **in-process FastAPI TestClient with embeddings and model inference disabled** (`mode: "in_process_no_inference"`), on disposable loopback PostgreSQL databases with synthetic tenants only. They exclude network transport, TLS, browser rendering and GPU serving.
+
+- **Cause of the apparent 50-row regression:** Repeating the benchmark `3` times showed the prior `17.2 → 22.9 ms` jump was single-run noise (3-run median baseline at 50 rows, `c=4`: **`11.9 ms` p50 / `15.4 ms` p95**, `317.87 QPS`).
+- **Zero-cache retrieval improvement:** Micro-profiling 1,500 rows showed SQL fetch took `2.59 ms` while building full-vocabulary `Index` (`Counter` per passage + global `df`) took **`3.57 ms`**. Added `search_sources()` in [ml/inference/retrieval.py](ml/inference/retrieval.py) (exact mathematically identical BM25 scores, tracking `df` only for query terms and skipping `Counter` allocations for non-matching passages — **zero caching, zero cross-tenant state**).
+- **Operational hardening (no new dependencies):** Validated DB pool settings (`pool_size`, `max_overflow`, `pool_timeout`, `pool_recycle`), `statement_timeout` (`10s` default → HTTP `504`), non-whitespace `jwt_secret`, privacy-safe structured JSON logs (`esg.http`, `esg.worker` — zero tokens/queries/filenames/contents), distinct `max_attempts_exceeded` worker error, security headers (`nosniff`, `no-referrer`), and least-privilege `/health/ready` checking core runtime tables (`passages`, `source_files`, `chat_usage_events`) without owner-only `alembic_version`.
+
+### Repeated 3-run median comparison (`50` / `1,500` rows, `96` reqs/cell, `0` failures, peak RSS `201.0 MiB`)
+
+| Rows | Endpoint | Clients | Before QPS (p50 / p95 ms) | **After QPS (p50 / p95 ms)** | Delta |
+|---:|---|---:|---:|---:|---|
+| 50 | Overview | 4 | 244.42 (15.4 / 21.2) | **249.77 (15.3 / 21.4)** | Flat |
+| 50 | Search | 1 | 137.94 (7.1 / 8.1) | **135.17 (7.1 / 8.5)** | Flat |
+| 50 | Search | 4 | 317.87 (11.9 / 15.4) | **329.10 (11.9 / 14.3)** | `p95 -7.1%` |
+| 1,500 | Overview | 4 | 80.57 (46.2 / 71.9) | **81.10 (47.6 / 60.0)** | `p95 -16.6%` |
+| 1,500 | Search | 1 | 74.67 (11.2 / 41.2) | **87.00 (9.8 / 34.7)** | **`+16.5%` QPS, `p95 -15.8%`** |
+| 1,500 | Search | 4 | 93.60 (37.7 / 66.6) | **130.36 (26.5 / 53.9)** | **`+39.3%` QPS, `p50 -29.7%`, `p95 -19.1%`** |
+
+### Isolated 2-run check at `3,000` rows (`64` reqs/cell, `0` failures, peak RSS `207.0 MiB`)
+
+| Rows | Endpoint | Clients | Median QPS | Median p50 ms | Median p95 ms | Max p95 ms |
+|---:|---|---:|---:|---:|---:|---:|
+| 3,000 | Search | 1 | **55.22** | 14.8 | 41.4 | 42.9 |
+| 3,000 | Search | 4 | **69.28** | 47.9 | 79.3 | 81.0 |
+| 3,000 | Overview | 4 | **9.09** | **434.4** | **468.2** | **469.6** |
+
+**New scaling finding (remaining limitation):** At `3,000` rows, single-client `overview` took `~385–393 ms` even with **`0` rows in `chat_turns`**. Isolating the four SQL statements pinpointed `activity(turns)` at **`375.09 ms`** (vs `1.51 ms` `visible_files`, `0.90 ms` `conversations`, `28.38 ms` `published_models`) — pointing to the PostgreSQL query plan for the `current_sources` RLS policy on `chat_turns` (nested `jsonb_array_elements` + `passages` check). Leave `current_sources` intact for security and investigate with `EXPLAIN ANALYZE` + tenant-safe indexing in future staging work.
+
+**Remaining infrastructure limitations:** No distributed rate limiter, no TLS termination/OIDC/MFA, no ingestion-time inverted search index, no background dead-letter alert queue, no OpenTelemetry exporter, and no sustained multi-tenant HTTP + GPU serving load test. Do not claim production capacity, availability or cost numbers from these local benchmarks.
+
 ### Proposed deployment test
 
 1. Use an authorized staging environment with synthetic tenants, distinct access groups and a separate load generator. Start with a low-rate smoke test. Stop on any isolation failure.

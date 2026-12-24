@@ -31,7 +31,7 @@ _QUANTITY = re.compile(
 # Normalize only for question alignment. Source and answer text still have to
 # match verbatim, including qualifiers, numbers and units.
 _ACTIONS = {
-    "approve": r"approv(?:e[ds]?|ing)|authori[sz](?:e[ds]?|ing)|sign(?:s|ed|ing)? off",
+    "approve": r"approv(?:e[ds]?|ing)|authori[sz](?:e[ds]?|ing)|sign(?:s|ed|ing)?[- ]off",
     "draft": r"draft(?:s|ed|ing)?|writ(?:es?|ing|ten)|wrote|author(?:s|ed|ing)?",
     "review": r"review(?:s|ed|ing)?",
     "verify": r"verif(?:y|ies|ied|ying)",
@@ -52,7 +52,7 @@ _ACTOR = re.compile(
 def _topic(text):
     words = set()
     for word in terms(text):
-        if word in _GENERIC or word.isdigit():
+        if not word or word in _GENERIC or word.isdigit():
             continue
         if word in {"weight", "weights", "measurement", "measurements"}:
             words.add("measure")
@@ -60,7 +60,9 @@ def _topic(text):
         action = next(
             (name for name, pattern in _ACTION_PATTERNS.items() if pattern.fullmatch(word)), None
         )
-        words.add(action or word.removesuffix("s"))
+        stem = action or word.removesuffix("s")
+        if stem:
+            words.add(stem)
     return words
 
 
@@ -90,6 +92,13 @@ _DEADLINE = re.compile(
 )
 
 
+_ROLE_REQUIRE_NOUNS = {
+    "approve": r"(?:approval|sign[- ]off|authori[sz]ation)",
+    "review": r"review",
+    "verify": r"verification",
+}
+
+
 def _actor_claim(pattern, subject, claim, completed):
     for verb in pattern.finditer(claim):
         prefix = claim[: verb.start()].strip()
@@ -113,6 +122,18 @@ def _actor_claim(pattern, subject, claim, completed):
             obj = re.split(r"[,;]|\b(?:but|while|whereas)\b", suffix, maxsplit=1, flags=re.I)[0]
         if subject.issubset(_topic(obj)):
             return True
+    # Also recognize "<object> require[s] <CapitalizedRole> sign-off/approval/review/verification".
+    action_name = next((n for n, p in _ACTION_PATTERNS.items() if p is pattern), None)
+    noun_pat = _ROLE_REQUIRE_NOUNS.get(action_name) if action_name else None
+    if noun_pat and not completed:
+        req = re.compile(
+            rf"([^,;.]+?)\s+\brequire[sd]?\s+(?!no\b|nobody\b|not\b)([A-Z][\w&/-]*(?:\s+[A-Z][\w&/-]*){{0,3}})\s+{noun_pat}\b"
+        )
+        for m in req.finditer(claim):
+            if re.search(r"\b(?:not|never|cannot|no|without)\b|n't\b", m[1], re.I):
+                continue
+            if subject.issubset(_topic(m[1])):
+                return True
     return False
 
 
@@ -137,10 +158,55 @@ _GASES = tuple(
         ("sulfur hexafluoride", "sf6"),
     )
 )
+_CURRENCY_ALIASES = {
+    "usd": r"(?:\$|usd\b|dollars?\b)",
+    "eur": r"(?:€|eur\b|euros?\b)",
+    "gbp": r"(?:£|gbp\b|pounds?\b)",
+    "inr": r"(?:₹|inr\b|rupees?\b)",
+    "jpy": r"(?:¥|jpy\b|yen\b)",
+    "cad": r"\bcad\b",
+    "aud": r"\baud\b",
+    "chf": r"\bchf\b",
+    "cny": r"\bcny\b",
+}
+_UNIT_ALIASES = {
+    "kwh": r"\bkwh\b",
+    "mwh": r"\bmwh\b",
+    "wh": r"\bwh\b",
+    "kg": r"\b(?:kg|kilograms?)\b",
+    "tonne": r"\b(?:metric\s+tonnes?|tonnes?|tco2e)\b",
+    "short_ton": r"\bshort\s+tons?\b",
+    "litre": r"\b(?:litres?|liters?|l)\b",
+    "kilolitre": r"\b(?:kilolitres?|kiloliters?|kl)\b",
+    "cubic_metre": r"\b(?:cubic\s+metres?|cubic\s+meters?|m3|m³)\b",
+    "km": r"\b(?:km|kilometres?|kilometers?)\b",
+    "mile": r"\bmiles?\b",
+}
+_CAUSAL_Q_RE = re.compile(r"\b(?:why|what caused|reason(?:s)? for|cause of)\b", re.I)
+_CAUSAL_CLAIM_RE = re.compile(
+    r"\b(?:because|due to|caused by|as a result of|resulting from|"
+    r"driven by|owing to|triggers?|leads? to|results? in)\b",
+    re.I,
+)
+_EXCLUSION_Q_RE = re.compile(
+    r"\b(?:what is (?:excluded|prohibited|forbidden|exempt)|which .+ (?:excluded|prohibited|forbidden|exempt))\b",
+    re.I,
+)
+_EXCLUSION_CLAIM_RE = re.compile(
+    r"\b(?:not|no|never|cannot|prohibit(?:s|ed|ing)?|forbid(?:s|den|ding)?|ban(?:s|ned|ning)?|"
+    r"exclud(?:e[ds]?|ing)|exempt(?:s|ed|ing)?|outside)\b",
+    re.I,
+)
+_YEAR_RE = re.compile(r"\b(?:19|20)\d{2}\b")
+_SITE_NOUN = (
+    r"(?:Hub|Plant|Mill|Depot|Yard|Lab|Annex|Office|Branch|Site|Facility|"
+    r"Station|Terminal|Factory|Warehouse|Campus|Center|Centre)"
+)
 _LOCATION = re.compile(
     r"\b(?:at|in|for)\s+(?:the\s+)?(?:site |plant |facility |station )?"
-    r"([A-Z][a-z]+(?:-[A-Za-z0-9]+)?)\b"
+    r"([A-Z][a-z]+(?:-[A-Za-z0-9]+)?)(?!(?:'s|\u2019s)\b)\b"
 )
+_NAMED_SITE = re.compile(rf"\b([A-Z][a-z]+(?:[- ][A-Z][a-z]+)?\s+{_SITE_NOUN})\b")
 
 
 def _normalized_question(question):
@@ -148,6 +214,30 @@ def _normalized_question(question):
     for rank, word in enumerate(("first", "second", "third"), 1):
         q = re.sub(rf"\b{word} (?:emissions? )?scope\b", f"scope {rank}", q)
     return q
+
+
+def _explicit_currency_mismatch(q: str, body: str) -> bool:
+    for pattern in _CURRENCY_ALIASES.values():
+        if re.search(pattern, q, re.I) and not re.search(pattern, body, re.I):
+            return True
+    return False
+
+
+def _explicit_unit_mismatch(q: str, body: str) -> bool:
+    for alias in re.findall(
+        r"\b(?:in|per)\s+(short\s+tons?|metric\s+tonnes?|cubic\s+met(?:re|er)s?|"
+        r"kilolit(?:re|er)s?|kilograms?|kilomet(?:re|er)s?|tonnes?|lit(?:re|er)s?|"
+        r"kwh|mwh|wh|kg|kl|km|miles?|m3|m³)\b",
+        q,
+        re.I,
+    ):
+        norm = re.sub(r"\s+", " ", alias.lower())
+        for pat in _UNIT_ALIASES.values():
+            if re.fullmatch(pat, norm, re.I):
+                if not re.search(pat, body, re.I):
+                    return True
+                break
+    return False
 
 
 def _requested_fact_missing(question, claim):
@@ -160,6 +250,17 @@ def _requested_fact_missing(question, claim):
     ):
         if not _MONEY.search(body):
             return True
+    if _explicit_currency_mismatch(q, body):
+        return True
+    if _explicit_unit_mismatch(q, body):
+        return True
+    for yr in _YEAR_RE.findall(q):
+        if yr not in body:
+            return True
+    if _CAUSAL_Q_RE.search(q) and not _CAUSAL_CLAIM_RE.search(body):
+        return True
+    if _EXCLUSION_Q_RE.search(q) and not _EXCLUSION_CLAIM_RE.search(body):
+        return True
     if re.search(r"\bwhen did\b", q) and not _TIME.search(body):
         return True
     # Treat the ordinal as part of the subject. An earlier event is not evidence
@@ -174,12 +275,36 @@ def _requested_fact_missing(question, claim):
             return True
     if any(gas.search(q) and not gas.search(body) for gas in _GASES):
         return True
+    for site in _NAMED_SITE.findall(question):
+        if not re.search(rf"\b{re.escape(site)}\b", claim, re.I):
+            return True
     for name in _LOCATION.findall(question):
         if name not in {"Scope", "Site", "Plant", "Facility", "Station"} and not re.search(
             rf"\b{re.escape(name)}\b", claim, re.I
         ):
             return True
     return False
+
+
+def assess_claim_support(question: str, answer: str, sources: list[str]) -> dict:
+    """Report explicit citation syntax separately from verbatim and question-level support.
+
+    Never treats lexical overlap alone as proof of factual support.
+    """
+    labels = TAG.findall(answer or "")
+    syntax_ok = bool(labels) and all(
+        1 <= int(lbl[1:]) <= len(sources) and bool(sources[int(lbl[1:]) - 1].strip())
+        for lbl in labels
+    )
+    verbatim = verify_grounded_draft(answer, sources)
+    aligned = verify_answer(question, answer, sources)
+    return {
+        "citation_syntax_ok": syntax_ok,
+        "verbatim_verified": verbatim.accepted,
+        "verbatim_reason": verbatim.reason,
+        "question_aligned": aligned.accepted,
+        "reason": aligned.reason,
+    }
 
 
 def _missing_detail(question, claim):
@@ -249,7 +374,7 @@ def verify_answer(question: str, answer: str, sources: list[str]) -> VerifiedDra
 
     # Only inspect the actual claims. An unused sentence in a source cannot fill a gap.
     covered = set()
-    clauses = [part for part in re.split(r"[?\n]+", question) if part.strip()]
+    clauses = [part for part in re.split(r"[?;\n]+", question) if part.strip()]
     for clause in clauses:
         topic = _topic(clause)
         # Require alignment across multiple parts, but allow a standalone paraphrase
@@ -269,12 +394,35 @@ def verify_answer(question: str, answer: str, sources: list[str]) -> VerifiedDra
     return draft
 
 
+def _unique_clause_bijection(clauses: list[str], parts: list[str], ordered: list[str]) -> bool:
+    """Require each clause to have one strictly stronger, verified matching claim (no ties)."""
+    if len(clauses) != 2 or len(parts) != 2:
+        return False
+    chosen: list[int] = []
+    for clause, other in ((clauses[0], clauses[1]), (clauses[1], clauses[0])):
+        distinct = _topic(clause) - _topic(other)
+        if not distinct:
+            return False
+        scores = []
+        for idx, part in enumerate(parts):
+            ov = len(distinct.intersection(_topic(TAG.sub("", part))))
+            ok = verify_answer(clause, part, ordered).accepted
+            scores.append((ov, ok, idx))
+        scores.sort(key=lambda item: item[0], reverse=True)
+        top_ov, top_ok, top_idx = scores[0]
+        runner_ov = scores[1][0]
+        if not top_ok or top_ov == 0 or top_ov <= runner_ov:
+            return False
+        chosen.append(top_idx)
+    return len(set(chosen)) == 2
+
+
 def verify_with_repair(question: str, answer: str, sources: list[str]) -> VerifiedDraft:
     """Experimental two-record recovery. Keep raw acceptance and repaired output distinct."""
     raw = verify_answer(question, answer, sources)
     if raw.reason != "missing_citation" or len(sources) != 2:
         return raw
-    clauses = [c.strip() for c in re.split(r"[?\n]+", question) if c.strip()]
+    clauses = [c.strip() for c in re.split(r"[?;\n]+", question) if c.strip()]
     if len(clauses) != 2:
         return raw
     repaired = repair_citations(answer, sources)
@@ -286,22 +434,73 @@ def verify_with_repair(question: str, answer: str, sources: list[str]) -> Verifi
     if not checked.accepted:
         return raw
     parts = _split_claims(repaired.answer)
-    if len(parts) != 2:
+    if not _unique_clause_bijection(clauses, parts, ordered):
         return raw
-    # Require a unique pairing. Shared context alone cannot resolve both questions.
-    matches = []
-    for clause, other in (clauses, clauses[::-1]):
-        distinct = _topic(clause) - _topic(other)
-        valid = [
-            i
-            for i, part in enumerate(parts)
-            if distinct.intersection(_topic(TAG.sub("", part)))
-            and verify_answer(clause, part, ordered).accepted
+    return repaired
+
+
+def synthesize_clauses(question: str, sources: list[str]) -> VerifiedDraft:
+    """Deterministic multi-clause verbatim extraction across authorized records.
+
+    Never fabricates or paraphrases claims, never resolves conflicting/ambiguous
+    matches silently, and keeps deterministic synthesis strictly separate from
+    model-generated text. Callers must label accepted output as extractive.
+    """
+    clauses = [c.strip() for c in re.split(r"[?;\n]+", question) if c.strip()]
+    if len(clauses) < 2 or not sources:
+        return VerifiedDraft(False, "not_multi_clause", "")
+    matched: list[tuple[int, str]] = []
+    missing_clauses: list[int] = []
+    for c_idx, clause in enumerate(clauses, 1):
+        candidates: list[tuple[int, int, str]] = []
+        topic = _topic(clause)
+        for s_idx, src in enumerate(sources):
+            for sent in _split_source_sentences(src):
+                sent_norm = _normalize_span(sent)
+                if len(sent_norm) < 12:
+                    continue
+                ov = len(topic.intersection(_topic(sent)))
+                if ov == 0:
+                    continue
+                tagged = f"{sent} [S{s_idx + 1}]"
+                if verify_answer(clause, tagged, sources).accepted:
+                    candidates.append((ov, s_idx, sent))
+        if not candidates:
+            missing_clauses.append(c_idx)
+            continue
+        candidates.sort(key=lambda item: item[0], reverse=True)
+        best_ov = candidates[0][0]
+        tied_best = [
+            c
+            for c in candidates
+            if c[0] == best_ov and _normalize_span(c[2]) != _normalize_span(candidates[0][2])
         ]
-        if len(valid) != 1:
-            return raw
-        matches.extend(valid)
-    return repaired if len(set(matches)) == 2 else raw
+        if tied_best:
+            return VerifiedDraft(False, "ambiguous_clause_evidence", "")
+        matched.append((candidates[0][1], candidates[0][2]))
+    if not matched:
+        return VerifiedDraft(False, "no_supported_clauses", "")
+    used_indices: list[int] = []
+    rendered: list[str] = []
+    for s_idx, sent in matched:
+        if s_idx not in used_indices:
+            used_indices.append(s_idx)
+        remapped = used_indices.index(s_idx) + 1
+        ending = "." if not sent.endswith((".", "!", "?")) else ""
+        rendered.append(f"{sent}{ending} [S{remapped}]")
+    if missing_clauses:
+        return VerifiedDraft(
+            False,
+            "partial_clause_support",
+            " ".join(rendered),
+            tuple(used_indices),
+        )
+    return VerifiedDraft(
+        True,
+        "deterministic_multi_clause_synthesis",
+        " ".join(rendered),
+        tuple(used_indices),
+    )
 
 
 def generate_checked(question, sources, generate, *, allow_repair=False):

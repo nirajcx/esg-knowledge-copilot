@@ -10,9 +10,10 @@ Original brief `PS_Assignment_Enterprise_Domain_Foundation_Model_Knowledge_Copil
 
 | Check | Command / Scope | Measured Result |
 |---|---|---|
-| Ruff lint & formatting | `uv run --locked ruff check . && uv run --locked ruff format --check .` | **Passed** (`175 files already formatted`) |
-| Default backend/ML suite | `uv run --locked pytest -q` | **325 passed, 35 skipped** including V3 and V4 notebook checks |
-| Full offline integration | PostgreSQL, BGE, MPS | 359 passed, browser skipped |
+| Ruff lint & formatting | `uv run --locked ruff check . && uv run --locked ruff format --check .` | **Passed** (`180 files already formatted`) |
+| Default backend/ML suite | `uv run --locked pytest -q` | **372 passed, 35 skipped** including V3 and V4 notebook checks |
+| Final PostgreSQL suite | `ESG_TEST_POSTGRES=1 uv run --locked pytest -q` | 403 passed, 4 skipped |
+| Full offline integration | PostgreSQL, BGE, MPS | 405 passed, browser skipped before the final clause-ranking fix |
 | Browser E2E | Isolated production build, API 8198 and frontend 3198 | Chrome passed separately, including HTTP errors, float preservation and byte-exact downloads |
 | Frontend TypeScript & build | `npm --prefix frontend run check && npm --prefix frontend run build` | **Passed** (Next.js 16.4.6 production build) |
 | Alembic migration and drift | Persistent demo and disposable test databases | 0010 at head, no drift |

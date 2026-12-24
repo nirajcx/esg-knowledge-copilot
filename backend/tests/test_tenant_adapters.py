@@ -298,7 +298,9 @@ def test_two_tenants_serving_fallback_rollback_and_eviction(platform, monkeypatc
 
     backend = VerbatimBackend()
     manager = AdapterManager(max_adapters=2, backend_factory=lambda: backend)
-    client.app.state.adapter_manager = manager
+    monkeypatch.setattr(client.app.state, "adapter_manager", manager)
+    # The shared generator captures its manager when the app is created.
+    monkeypatch.setattr(client.app.state.generate, "manager", manager)
 
     nw_admin = signin(platform)
     nw_staff = signin(platform, "northwind.analyst")

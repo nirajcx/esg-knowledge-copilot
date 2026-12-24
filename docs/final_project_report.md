@@ -72,6 +72,6 @@ The first synthetic tenant run resumed after ten of twelve updates. A later eigh
 
 ## Next decision
 
-Demonstrate the local prototype with synthetic records. Before releasing a model, require independent evidence that it answers both parts of a multi-record request and abstains when a requested detail is absent. Before deploying the service, validate mixed HTTP traffic, shared quotas, encrypted storage and deletion under load.
+Demonstrate the local prototype with synthetic records. The follow-up [60-case benchmark](evaluation.md#benchmark-v2--fresh-60-case-synthetic-split--dev-baseline-24-december-2026) evaluated a frozen dev split and a one-shot sealed holdout (see [exact holdout metrics](evaluation.md#e-one-shot-sealed-holdout-evaluation-24-december-2026--no-post-holdout-tuning)), while [SCALING.md](../SCALING.md) records the repeated local benchmarks (`1,500`-row search `c=4`: `93.60 → 130.36 QPS`; `3,000`-row `overview` RLS bottleneck flagged). Before releasing a model, eliminate the remaining `1/10` holdout guard leak, improve raw multi-document generation and clarification routing, and obtain independent human grading. Before deploying, validate mixed HTTP/GPU traffic, shared quotas, encrypted storage and deletion under load.
 
 [Setup](../README.md) · [Architecture](../ARCHITECTURE.md) · [Assignment coverage](assignment_compliance_matrix.md) · [Test record](final_submission_audit.md) · [AI disclosure](../AI_USAGE.md)

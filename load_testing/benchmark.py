@@ -1,6 +1,10 @@
-"""Bounded synthetic FastAPI benchmark. No external targets or customer records."""
+"""Bounded synthetic FastAPI benchmark (in-process, no inference). No external targets."""
 
+import argparse
 import json
+import resource
+import sys
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from math import ceil
 from statistics import median
@@ -8,6 +12,12 @@ from time import perf_counter
 
 from backend.app.workers.ingest import run_one
 from ml.evaluation.application import isolated, login
+
+
+def _rss_mib() -> float:
+    raw = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+    # macOS reports bytes; Linux reports KiB.
+    return round(raw / (1024 * 1024 if sys.platform == "darwin" else 1024), 1)
 
 
 def measure(call, concurrency, count=32):
@@ -31,12 +41,12 @@ def measure(call, concurrency, count=32):
     )
 
 
-def main():
+def run_once(sizes: tuple[int, int] = (50, 1500), count: int = 32) -> list[dict]:
     results = []
     with isolated() as (client, worker, passwords):
         settings = client.app.state.settings
         settings.enable_inference = settings.enable_embeddings = settings.enable_shared = False
-        for tenant, size in (("northwind", 50), ("contoso", 1500)):
+        for tenant, size in zip(("northwind", "contoso"), sizes, strict=True):
             admin = login(client, passwords, tenant + ".admin")
             reader = login(client, passwords, tenant + ".analyst")
             datasets = client.get("/api/datasets", headers=admin).json()
@@ -76,9 +86,59 @@ def main():
             ]:
                 if not call(0):
                     raise RuntimeError("Warmup failed")
-                results.append(dict(rows=size, endpoint=label, **measure(call, concurrency)))
-    print(json.dumps(results, indent=2))
-    if any(r["failures"] for r in results):
+                results.append(
+                    dict(rows=size, endpoint=label, **measure(call, concurrency, count=count))
+                )
+    return results
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", type=int, default=1)
+    parser.add_argument("--count", type=int, default=32)
+    parser.add_argument("--small", type=int, default=50)
+    parser.add_argument("--large", type=int, default=1500)
+    args = parser.parse_args()
+    if args.runs < 1 or args.count < 1 or args.small < 1 or args.large < 1:
+        parser.error("Arguments must be positive integers")
+
+    all_runs = [run_once((args.small, args.large), count=args.count) for _ in range(args.runs)]
+    if args.runs == 1:
+        print(json.dumps(all_runs[0], indent=2))
+        if any(r["failures"] for r in all_runs[0]):
+            raise SystemExit(1)
+        return
+
+    grouped: dict[tuple[int, str, int], list[dict]] = defaultdict(list)
+    for run in all_runs:
+        for row in run:
+            grouped[(row["rows"], row["endpoint"], row["concurrency"])].append(row)
+    summary = [
+        {
+            "rows": sz,
+            "endpoint": ep,
+            "concurrency": conc,
+            "runs": args.runs,
+            "requests_total": sum(v["requests"] for v in vals),
+            "failures_total": sum(v["failures"] for v in vals),
+            "median_qps": round(median(v["qps"] for v in vals), 2),
+            "median_p50_ms": round(median(v["median_ms"] for v in vals), 1),
+            "median_p95_ms": round(median(v["p95_ms"] for v in vals), 1),
+            "max_p95_ms": round(max(v["p95_ms"] for v in vals), 1),
+        }
+        for (sz, ep, conc), vals in sorted(grouped.items())
+    ]
+    print(
+        json.dumps(
+            {
+                "mode": "in_process_no_inference",
+                "peak_rss_mib": _rss_mib(),
+                "summary": summary,
+            },
+            indent=2,
+        )
+    )
+    if any(r["failures_total"] for r in summary):
         raise SystemExit(1)
 
 

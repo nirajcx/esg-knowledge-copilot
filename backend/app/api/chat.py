@@ -14,7 +14,7 @@ from sqlalchemy import insert, literal, select
 from backend.app.api.auth import DB, User, audit
 from backend.app.api.search import Question
 from backend.app.db.models import Account, ChatUsageEvent, SourceFile
-from backend.app.services.answer_checks import generate_checked, verify_answer
+from backend.app.services.answer_checks import generate_checked, synthesize_clauses, verify_answer
 from backend.app.services.calculations import Calculation, CannotAnswer, Result, TableRow, calculate
 from backend.app.services.estimates import estimate_request, join_estimate, missing_evidence
 from backend.app.services.facts import ConflictingFacts, direct_fact
@@ -426,7 +426,42 @@ def grounded(body, request, db, user):
         and not settings.enable_inference
     ):
         fallback_reason = "inference_disabled"
-    # Degraded mode is explicitly evidence-only. Never return a failed model draft.
+    # Degraded/extractive mode stays strictly separate from model generation.
+    # For multi-clause questions, surface exact verified clause sentences when
+    # unambiguous (honestly partial if any clause lacks verified support).
+    synth = synthesize_clauses(q, [m.quote for m in matches])
+    if synth.accepted:
+        selected = [matches[i] for i in synth.citation_indices]
+        return checked(
+            db,
+            user,
+            Answer(
+                request_id=request_id,
+                status="answered",
+                mode="extractive",
+                serving_mode="fallback_extractive" if fallback_reason else "extractive_only",
+                selected_model=selected_model,
+                fallback_reason=fallback_reason,
+                answer=synth.answer,
+                sources=selected,
+            ),
+        )
+    if synth.reason == "partial_clause_support" and synth.answer:
+        selected = [matches[i] for i in synth.citation_indices]
+        return checked(
+            db,
+            user,
+            Answer(
+                request_id=request_id,
+                status="partial",
+                mode="extractive",
+                serving_mode="fallback_extractive" if fallback_reason else "extractive_only",
+                selected_model=selected_model,
+                fallback_reason=fallback_reason,
+                answer=f"Partial verified evidence (remaining clause unsupported): {synth.answer}",
+                sources=selected,
+            ),
+        )
     answer = "Relevant source excerpts" + "".join(
         f"\n“{m.quote}” [S{i}]" for i, m in enumerate(matches, 1)
     )

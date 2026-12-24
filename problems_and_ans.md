@@ -45,3 +45,13 @@ At the 24/40 milestone the system often found a relevant record but missed the r
 A rule can establish what every supplier must do. A record of completed checks establishes what a particular supplier did. Without a decision covering each relevant supplier, the assistant can cite the rule and explain what is missing. Turning that into a universal compliance claim would hide the evidence gap.
 
 For the earlier routing failures and subsequent training, access-control and export issues, see the [engineering log](docs/engineering-log.md). The [interview guide](docs/interview_preparation.md) covers how to demonstrate those choices.
+
+## New verification & grounding failure patterns (24 December 2026 audit)
+
+| Failure pattern | Root cause | Fix |
+|---|---|---|
+| Wrong currency, unit or year passed claim checks | `_MONEY` ignored which currency was asked; `_missing_detail()` only checked `how many <duration>` and `what/which year`, missing explicit `in/per <unit>` and `2024` vs `2026`. | Added `_explicit_currency_mismatch()`, `_explicit_unit_mismatch()`, and explicit 4-digit year presence checks in [answer_checks.py](backend/app/services/answer_checks.py). |
+| Truncated estimate/unverified/causal qualifiers accepted | `_NEG_COND_RE` in [evidence.py](backend/app/services/evidence.py) omitted `estimated`, `unverified`, `provisional`, `pending`, `until`, `before`, `after`, `because`, `due to`. | Extended `_NEG_COND_RE` and added causal (`why`/`what caused`) and exclusion-polarity checks in `answer_checks.py`. |
+| Possessive org names rejected as missing locations; `<Name> <SiteNoun>` subjects missed | `_LOCATION` matched `in Kestrel's ...` but only looked after `at|in|for` for one word, missing `did Jaipur Mill report`. | Negative lookahead for possessive `'s` plus `_NAMED_SITE` check across the whole question. |
+| Empty CSV cell returned input error instead of missing | `activity_row()` checked `column in r.fields` without excluding blank whitespace strings. | Filtered `str(r.fields[column]).strip() != ""` so blank cells return `not_found`, never `0`. |
+| Clause A numbers dropped Clause B's document | `eligible()` required the union of all question numbers/frameworks in every passage. | Added `split_clauses()`, per-clause `eligible()`, normalized quote deduplication, and distinct-file `_select_multi_clause()` in [retrieval.py](backend/app/services/retrieval.py). |

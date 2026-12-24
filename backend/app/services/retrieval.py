@@ -12,14 +12,14 @@ from sqlalchemy import select
 
 from backend.app.db.access import visible_files
 from backend.app.db.models import Passage, SourceFile
-from backend.app.services.evidence import TAG
+from backend.app.services.evidence import TAG, _normalize_span
 from ml.data_preparation.passages import unsafe
 from ml.data_preparation.sft import CPT, CPT_SHA
 from ml.inference.assets import ROOT, verify
 from ml.inference.embeddings import FILES as BGE_FILES
 from ml.inference.embeddings import REVISION as BGE_REVISION
 from ml.inference.embeddings import encode
-from ml.inference.retrieval import Index, Source, terms
+from ml.inference.retrieval import Source, search_sources, terms
 
 from .policy import policy_terms
 
@@ -131,6 +131,43 @@ _FRAMEWORK_RE = re.compile(
 )
 
 
+def split_clauses(question: str) -> list[str]:
+    """Split explicit multi-question prompts into independent clauses without rewriting text."""
+    parts = [p.strip() for p in re.split(r"(?<=\?)\s*|\n+|;\s*", question.strip()) if p.strip()]
+    return parts or [question.strip()]
+
+
+def _constraints(clause: str) -> tuple[set[str], set[str]]:
+    return (
+        set(re.findall(r"\b\d+\b", clause)),
+        {re.sub(r"\s+", " ", m.lower()) for m in _FRAMEWORK_RE.findall(clause)},
+    )
+
+
+def _clause_matches(quote: str, clause_numbers: set[str], clause_frameworks: set[str]) -> bool:
+    quote_numbers = set(re.findall(r"\b\d+\b", quote))
+    if not (clause_numbers <= quote_numbers):
+        return False
+    if clause_frameworks:
+        quote_frameworks = {re.sub(r"\s+", " ", m.lower()) for m in _FRAMEWORK_RE.findall(quote)}
+        if not (clause_frameworks <= quote_frameworks):
+            return False
+    return True
+
+
+def _dedupe_citations(items: list[Citation]) -> list[Citation]:
+    """Drop redundant passages with identical normalized text while keeping first ranked copy."""
+    seen: set[str] = set()
+    unique: list[Citation] = []
+    for item in items:
+        norm = _normalize_span(item.quote).casefold()
+        if norm in seen:
+            continue
+        seen.add(norm)
+        unique.append(item)
+    return unique
+
+
 def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
     items = {}
     if tenant:
@@ -139,8 +176,10 @@ def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
         items.update(shared_library())
     if prose:
         # Apply eligibility before the two-passage prompt limit, including dense hits.
-        numbers = set(re.findall(r"\b\d+\b", question))
-        frameworks = {re.sub(r"\s+", " ", m.lower()) for m in _FRAMEWORK_RE.findall(question)}
+        # For multi-clause questions, a passage may satisfy ANY single clause's
+        # numbers/frameworks so Clause A's numbers never drop Clause B's document.
+        clauses = split_clauses(question)
+        constraints = [_constraints(c) for c in clauses]
         items = {
             key: c
             for key, c in items.items()
@@ -149,11 +188,9 @@ def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
             and not unsafe(c.quote)
             and "<|" not in c.quote
             and not TAG.search(c.quote)
-            and numbers <= set(re.findall(r"\b\d+\b", c.quote))
             and (
-                not frameworks
-                or frameworks
-                <= {re.sub(r"\s+", " ", m.lower()) for m in _FRAMEWORK_RE.findall(c.quote)}
+                not constraints
+                or any(_clause_matches(c.quote, nums, fws) for nums, fws in constraints)
             )
         }
     return items
@@ -212,6 +249,88 @@ def semantic_shared(question, items, *, max_distance=0.35, limit=8):
     return hits
 
 
+def _rank_items(db, user, query_text, items, *, embeddings, shared, tenant, prose):
+    if prose:
+        # The eligible pool is a union. A match for one clause must not qualify another.
+        numbers, frameworks = _constraints(query_text)
+        if numbers or frameworks:
+            items = {
+                k: c for k, c in items.items() if _clause_matches(c.quote, numbers, frameworks)
+            }
+    query, anchors = policy_terms(query_text)
+    scoped = (
+        {key: c for key, c in items.items() if anchors.intersection(terms(c.quote))}
+        if anchors
+        else items
+    )
+    if not scoped:
+        return []
+    sources = [Source(c.filename, str(c.passage_id), c.quote) for c in scoped.values()]
+    lexical = [UUID(hit.location) for hit in search_sources(sources, query, limit=8)]
+    rankings = [lexical]
+    if embeddings and tenant and scoped:
+        try:
+            rankings.append(semantic(db, user, query_text, prose=prose))
+        except (ImportError, RuntimeError, OSError, ValueError):
+            pass
+    if embeddings and shared and scoped:
+        try:
+            rankings.append(semantic_shared(query_text, scoped))
+        except (ImportError, RuntimeError, OSError, ValueError):
+            pass
+    return _dedupe_citations([scoped[key] for key in fuse(*rankings) if key in scoped])
+
+
+def _select_multi_clause(ranked_per_clause: list[list[Citation]], limit: int = 2) -> list[Citation]:
+    """Pick the best distinct evidence for each clause, preferring distinct files."""
+    selected: list[Citation] = []
+    seen_ids: set[UUID] = set()
+    seen_norms: set[str] = set()
+    used_files: set[UUID] = set()
+
+    # Pass 1: one best hit per clause, preferring a distinct file_id.
+    for ranked in ranked_per_clause:
+        if len(selected) >= limit:
+            break
+        pick = next(
+            (
+                c
+                for c in ranked
+                if c.passage_id not in seen_ids
+                and _normalize_span(c.quote).casefold() not in seen_norms
+                and c.file_id not in used_files
+            ),
+            None,
+        ) or next(
+            (
+                c
+                for c in ranked
+                if c.passage_id not in seen_ids
+                and _normalize_span(c.quote).casefold() not in seen_norms
+            ),
+            None,
+        )
+        if pick is not None:
+            selected.append(pick)
+            seen_ids.add(pick.passage_id)
+            seen_norms.add(_normalize_span(pick.quote).casefold())
+            used_files.add(pick.file_id)
+
+    # Pass 2: if a clause yielded no unique hit, fill remaining budget from top overall hits.
+    if len(selected) < limit:
+        for ranked in ranked_per_clause:
+            for c in ranked:
+                norm = _normalize_span(c.quote).casefold()
+                if c.passage_id in seen_ids or norm in seen_norms:
+                    continue
+                selected.append(c)
+                seen_ids.add(c.passage_id)
+                seen_norms.add(norm)
+                if len(selected) >= limit:
+                    return selected
+    return selected
+
+
 def _tenant_search(db, user, question, embeddings):
     """Rank authorized text first. Materialize full citations only for the final hits."""
     query, anchors = policy_terms(question)
@@ -221,14 +340,24 @@ def _tenant_search(db, user, question, embeddings):
         for key, quote in rows
         if not anchors or anchors.intersection(terms(quote))
     }
-    lexical = [UUID(hit.location) for hit in Index(sources.values()).search(query, limit=8)]
+    lexical = [UUID(hit.location) for hit in search_sources(sources.values(), query, limit=8)]
     rankings = [lexical]
     if embeddings and sources:
         try:
             rankings.append(semantic(db, user, question, prose=False))
         except (ImportError, RuntimeError, OSError, ValueError):
             pass
-    ids = [key for key in fuse(*rankings) if key in sources][:2]
+    ordered_ids = [key for key in fuse(*rankings) if key in sources]
+    seen_norms: set[str] = set()
+    ids: list[UUID] = []
+    for key in ordered_ids:
+        norm = _normalize_span(sources[key].quote).casefold()
+        if norm in seen_norms:
+            continue
+        seen_norms.add(norm)
+        ids.append(key)
+        if len(ids) == 2:
+            break
     if not ids:
         return []
     # An access change or deletion between ranking and hydration must fail closed.
@@ -249,27 +378,29 @@ def _tenant_search(db, user, question, embeddings):
 def retrieve(
     db, user, question, *, embeddings=False, shared=False, tenant=True, prose=False, items=None
 ):
-    if items is None and tenant and not shared and not prose:
+    clauses = split_clauses(question)
+    if items is None and tenant and not shared and not prose and len(clauses) == 1:
         return _tenant_search(db, user, question, embeddings)
     if items is None:
         items = eligible(db, user, question, shared=shared, tenant=tenant, prose=prose)
-    query, anchors = policy_terms(question)
-    if anchors:
-        items = {key: c for key, c in items.items() if anchors.intersection(terms(c.quote))}
-    sources = [Source(c.filename, str(c.passage_id), c.quote) for c in items.values()]
-    lexical = [UUID(hit.location) for hit in Index(sources).search(query, limit=8)]
-    rankings = [lexical]
-    if embeddings and tenant and items:
-        try:
-            rankings.append(semantic(db, user, question, prose=prose))
-        except (ImportError, RuntimeError, OSError, ValueError):
-            pass
-    if embeddings and shared and items:
-        try:
-            rankings.append(semantic_shared(question, items))
-        except (ImportError, RuntimeError, OSError, ValueError):
-            pass
-    return [items[key] for key in fuse(*rankings) if key in items][:2]
+    if len(clauses) >= 2:
+        ranked_per_clause = [
+            _rank_items(
+                db,
+                user,
+                clause,
+                items,
+                embeddings=embeddings,
+                shared=shared,
+                tenant=tenant,
+                prose=prose,
+            )
+            for clause in clauses[:2]
+        ]
+        return _select_multi_clause(ranked_per_clause, limit=2)
+    return _rank_items(
+        db, user, question, items, embeddings=embeddings, shared=shared, tenant=tenant, prose=prose
+    )[:2]
 
 
 def verify_quotes(db, user, sources):

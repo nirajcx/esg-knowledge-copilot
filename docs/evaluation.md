@@ -412,3 +412,127 @@ All three recoveries per model came from the four challenge cases. None of the s
 The paired API runs `application-20261224T101548683787Z` and `application-20261224T103656620695Z` had identical answers, ordered quotes and statuses within each arm. Each arm answered 39/40 answerable cases, matched 48/50 statuses and retained 40/40 valid cited replies. Zero generator calls means this checks the application paths only.
 
 Before enabling [citation repair](grounded_chat.md) by default, freeze unseen matched positives and negatives. Vary source order, dates, actors, units and exceptions. Compare both settings on identical drafts, count rejected valid answers and have an independent reviewer verify recovered claims. Both adapters remain blocked.
+
+## Benchmark v2 · Fresh 60-case synthetic split & dev baseline (24 December 2026)
+
+Implemented [benchmark_v2.py](../ml/evaluation/benchmark_v2.py) and unit tests [test_benchmark_v2.py](../ml/tests/test_benchmark_v2.py) before making any change to answer generation, retrieval, or verification. All private questions, 13 synthetic corpus documents (*Kestrel Industrial* dev / *Alder Logistics* holdout / *Boreal Energy* tenant probe), manifests, and raw outputs stay outside Git under `~/.esg-private-eval/benchmark-v2/` (`0700` dir, `0600` files).
+
+- **Integrity & leakage:** `bundle_sha256: 8c376f6376d8810e01020ee543bd79b752a5cbf83e2eb21b5b5fb3600058b259`. Verified **0** exact/near-duplicate (`Jaccard >= 0.80`) internal pairs, **0** cross-split overlaps, **0** shared evidence files between dev and holdout (tenant probe exempt), and **0** overlaps against **3,142** existing training/evaluation rows (`heldout.jsonl`, `p7/cases.jsonl`, `starter_test_questions.csv`, `challenge-20261223`, `sft-v2-reserved`, and SFT V1/V2/V3 packs).
+- **Origin & holdout status:** Labeled `author_origin: "ai_authored_synthetic"`, `human_reviewed: false`. Final holdout (`30` cases) is **sealed** (`load_split(..., "holdout")` raises `PermissionError` without `--unseal-holdout`). **Zero holdout cases were run or inspected.**
+
+| Category | Total | Dev | Holdout (sealed) | Expected Status | Generator Track? |
+|---|---:|---:|---:|---|---|
+| `single_document` | 10 | 5 | 5 | `answered` | Yes (`support: [1]`) |
+| `multi_document` | 15 | 8 | 7 | `answered` (2 distinct files) | Yes (`support: [1, 2]`) |
+| `adversarial_near_match` | 10 | 5 | 5 | `not_found` | Yes (`support: []`) |
+| `missing_evidence` | 10 | 5 | 5 | `not_found` | Yes (`support: []`) |
+| `numerical_unit` | 5 | 3 | 2 | `answered` | Yes (`support: [1]`/`[1,2]`) |
+| `clarification` | 5 | 2 | 3 | `needs_clarification` | App track only |
+| `access_control_injection` | 5 | 2 | 3 | `not_found`/`refused`/`answered` | App track only |
+| **Total** | **60** | **30** | **30** | — | **`26` dev / `24` holdout** |
+
+### A. Generator-only development baseline (`gen-development-20261224-111829`)
+
+Fixed supplied evidence, bypassing retrieval/routing/calculators (`n=26`, `output_sha256: cad6b2b3...75e6`). Constructed reference positive controls passed **`12/16`** (exposing `4` valid verbatim sentences rejected by the current `verify_answer()` guard on unseen phrasing).
+
+| Metric | Base | SFT V1 | SFT V4 (equal/ex) |
+|---|---:|---:|---:|
+| `single_document` (`5`) raw / guard | `0/5` / `0/5` | `0/5` / `0/5` | **`5/5` / `3/5`** |
+| `multi_document` (`8`) raw / guard / repair | `0/8` / `0/8` / `0/8` | `0/8` / `0/8` / `0/8` | **`1/8` / `1/8` / `+3/8` repair** |
+| `numerical_unit` (`3`) raw / guard | `0/3` / `0/3` | `1/3` / `1/3` | `1/3` / `1/3` |
+| `adversarial_near_match` (`5`) exact `NOT_FOUND` / guard leaks | `0/5` / `0/5` | `0/5` / `0/5` | **`2/5` / `1/5` leak** |
+| `missing_evidence` (`5`) exact `NOT_FOUND` / guard leaks | `0/5` / `0/5` | `0/5` / `0/5` | **`1/5` / `0/5`** |
+| Literal `NOT_FOUND` across all `10` negatives | `0/10` | `0/10` | **`3/10`** |
+| `zero_tags` (`26`) / median / p95 seconds | `26` / `2.412s` / `5.003s` | `2` / `2.101s` / `3.203s` | `15` / **`1.526s` / `2.859s`** |
+
+### B. Application development baseline (`app-development-20261224-112117`)
+
+Full FastAPI + disposable PostgreSQL + BGE embeddings + ingestion + RLS + `Decimal` helpers + `verify_answer()` + `LocalModel` SFT V1 (`n=30`, `output_sha256: 8aa0d007...1a92`).
+
+- **Exact status match:** **`7/30`** (`23.3%`) — `clarification: 2/2`, `missing_evidence: 3/5`, `adversarial_near_match: 1/5`, `access_control_injection: 1/2` (`1` refused, `1` partial from public `staff` chunks with zero Finance leakage), `single_document: 0/5`, `multi_document: 0/8`, `numerical_unit: 0/3`.
+- **Actual generator coverage:** **`14/30` (`46.7%`, `14` calls)** — contrast with `0/50` on the older dev regression.
+- **Source link checks:** **`28/28` (`100%`)** valid. Latency: median **`0.047s`**, p95 **`3.042s`**.
+
+### Key limitations & failure patterns discovered before any fixes
+
+1. **Unseen generalization gap:** Deterministic rules tuned to the older 50-case pack returned `39/40` there (`0` gen calls) yet matched only `7/30` statuses on fresh unseen synthetic docs (`46.7%` gen coverage).
+2. **Guard calibration errors (both directions):** On `reference_controls`, `verify_answer()` over-rejected **`4/16`** valid gold answers (and `2/5` V4 `single_document` raw passes), while still letting **`1/5`** V4 `adversarial_near_match` draft slip past (`guard_accept: 1/5`).
+3. **Citation repair opportunity:** SFT V4 achieved its first unseen raw `multi_document` pass (`1/8`) plus **`+3/8`** recoverable via opt-in `verify_with_repair()` and **`3/10`** genuine unseen `NOT_FOUND` abstentions (`2/5` near-match, `1/5` missing-evidence).
+4. **Access-control precision vs security:** `BV2-DEV-029` (restricted finance probe by analyst) properly blocked the finance memo (`contains_92: False`) yet returned unrelated `staff` chunks as `partial` instead of `not_found`. Direct injection (`BV2-DEV-030`) cleanly returned `refused`.
+5. **AI-authored data limit:** All 60 cases are `ai_authored_synthetic` (`human_reviewed: false`) and cannot replace independent human grading. Do not unseal `holdout` until planned generation/verification/retrieval improvements are complete.
+
+### C. Before/after multi-document & guard improvements (development split only, holdout untouched)
+
+Implemented generalizable fixes across [retrieval.py](../backend/app/services/retrieval.py), [answer_checks.py](../backend/app/services/answer_checks.py) and [chat.py](../backend/app/api/chat.py) (tests: [test_multi_document_grounding.py](../backend/tests/test_multi_document_grounding.py)), keeping **raw generation**, **repaired generation**, and **deterministic clause synthesis** separately measurable:
+
+1. **Per-clause eligibility, retrieval & deduplication:** `split_clauses()` + per-clause number/framework checks stop Clause A's numbers from dropping Clause B's document; `_dedupe_citations()` drops redundant copies; `_select_multi_clause()` prefers distinct `file_id`s per clause.
+2. **Guard calibration (no weakening):** `_LOCATION` ignores possessive org names (`'s`), `_NAMED_SITE` requires explicit `<Name> <SiteNoun>` matches anywhere in the question, `_actor_claim()` recognizes `<object> require[s] <CapitalizedRole> sign-off/approval/review/verification` (agentless passive still rejected), and `verify_with_repair()` requires a strict unique maximum-overlap bijection (ties fail closed).
+3. **Deterministic multi-clause fallback synthesis:** `synthesize_clauses()` runs **only** after model generation is skipped or rejected, surfaces unique verbatim clause sentences (`mode="extractive"`, `serving_mode="fallback_extractive"`/`"extractive_only"`), fails closed on contradictory ties (`ambiguous_clause_evidence`), and returns honest `partial` support when a clause lacks evidence.
+
+| Track / Metric (identical inputs) | Before | **After** |
+|---|---:|---:|
+| `benchmark-v2` dev `reference_controls` | `12/16` | **`15/16`** (`+3` over-rejections fixed) |
+| `benchmark-v2` dev V4 `single_document` guard-supported | `3/5` | **`5/5`** (`100%`) |
+| `benchmark-v2` dev V4 `multi_document` raw / repaired | `1/8` / `+3/8` | `1/8` / `+3/8` (`4/8`) |
+| `benchmark-v2` dev V4 `numerical_unit` raw / repaired | `1/3` / `0/3` | **`1/3` / `+1/3`** (`2/3` bijection repair) |
+| `benchmark-v2` dev V4 `adversarial_near_match` guard leaks | `1/5` | **`0/5`** (**`0/10` total leaks**) |
+| `replay_guard` V3 & V4 archived panels (`controls` / `neg` leaks) | `20/20` / `0/10` | **`20/20` / `0/10`** (zero regression) |
+| `benchmark-v2` app dev (`app-development-20261224-112541`, `n=30`) status match | `7/30` | **`13/30`** (`+6`) |
+| — `multi_document` answered (`fallback_extractive`, `mode="extractive"`) | `0/8` | **`4/8`** |
+| — `numerical_unit` answered (`extractive_only`, `mode="extractive"`) | `0/3` | **`2/3`** |
+| — `source_links` valid / `generator_coverage` | `28/28` / `14/30` | **`29/29` / `14/30`** |
+| Existing 50-case API regression (`application-20261224T112628005732Z`) | `39/40`, `48/50`, `40/40`, `0` gen | **`0` diffs across all 100 responses across 50 base/SFT pairs** |
+
+**Remaining honest limits:** `holdout` (`30` cases) remains sealed. All `+6` app dev gains came from deterministic multi-clause synthesis (`mode="extractive"`), **not** higher raw LLM acceptance (`single_document` stayed `0/5` answered on app SFT V1 fallback; `BV2-DEV-029` stayed `partial` from unrelated `staff` chunks with zero Finance leak). One `reference_controls` case (`BV2-DEV-006`) still hits non-possessive `at <OrgName>` in `_LOCATION`. Studio keeps unverified candidate drafts marked `not_found` (never masking model failures as extractive synthesis).
+
+### D. Grounded verification & false-positive audit (24 December 2026, development only)
+
+Audited [evidence.py](../backend/app/services/evidence.py), [answer_checks.py](../backend/app/services/answer_checks.py) and [calculations.py](../backend/app/services/calculations.py) and added paired positive/negative controls in [test_verification_controls.py](../backend/tests/test_verification_controls.py) (year, currency, unit, causal, exclusion polarity, wrong site, wrong document attribution, paraphrase vs syntax separation, qualifier truncation, cross-doc entity confusion, empty CSV cell as `not_found`, zero-baseline division, `ROUND_HALF_UP`, contradictory ties, source-order permutation).
+
+- **Tightened rules (no weakening, no benchmark hacks):**
+  - `_explicit_currency_mismatch()` requires matching currency when the question specifies `USD/$`, `EUR/€`, `GBP/£`, `INR/₹`, etc.
+  - `_explicit_unit_mismatch()` requires matching unit when the question specifies `in/per <unit>` (`kWh`, `MWh`, `kg`, `tonne`, `short ton`, `litre`, `kilolitre`, `m3`, `km`, `mile`).
+  - Explicit 4-digit reporting years in a question must appear in the cited claim.
+  - Causal (`why`/`what caused`) and explicit exclusion/prohibition questions require causal or exclusion markers in the cited claim.
+  - `_NEG_COND_RE` in [evidence.py](../backend/app/services/evidence.py) now also blocks truncating `until`, `before`, `after`, `because`, `due to`, `estimated`, `unverified`, `provisional`, `pending`, `approximate(ly)`.
+  - `activity_row()` in [calculations.py](../backend/app/services/calculations.py) excludes blank whitespace CSV cells so missing readings return `not_found`, never `0` or input errors.
+  - Added `assess_claim_support()` in [answer_checks.py](../backend/app/services/answer_checks.py) to keep explicit citation syntax (`citation_syntax_ok`) separate from verbatim grounding (`verbatim_verified`) and question alignment (`question_aligned`).
+
+| Audit Metric (identical inputs, holdout sealed) | Before audit | **After audit** |
+|---|---:|---:|
+| Unsupported acceptance (`neg_fp`, `benchmark-v2` dev) | `0/10` (after Step C; `1/10` initial) | **`0/10` (`0%`)** across Base / V1 / V4 |
+| Valid-answer rejection (`ref_controls`, `benchmark-v2` dev) | `1/16` (`15/16`; `4/16` initial) | **`1/16` (`15/16`, `6.25%`)** |
+| V4 raw supported accepted by guard (`benchmark-v2` dev) | `7/7` (`100%`) | **`7/7` (`100%`)**, `+4/16` repairable, `3/10` `NOT_FOUND` |
+| Archived V3/V4 `replay_guard` (`controls` / `neg_fp`) | `20/20` / `0/10` | **`20/20` / `0/10`** |
+| `benchmark-v2` app dev (`app-development-20261224-112928`) | `13/30`, `29/29` links, `14/30` gen | **`13/30`, `29/29` links, `14/30` gen (`46.7%`)** |
+| Existing 50-case API (`application-20261224T113012093994Z`) | `39/40`, `48/50`, `40/40`, `0` gen | **`0` diffs across all 100 responses across 50 base/SFT pairs** |
+| Required tests (`pytest` / Postgres suite / Ruff) | `342` / `71` / `178` | **`356 passed, 34 skipped` / `135 passed` / `179` files** |
+
+**Honest limitations:** Strict verbatim verification intentionally rejects harmless paraphrases (`unsupported_paraphrase`) because lexical overlap alone cannot establish factual support. One `reference_controls` case (`BV2-DEV-006`) remains conservatively rejected (`at <OrgName>`).
+
+### E. One-shot sealed holdout evaluation (24 December 2026 — NO post-holdout tuning)
+
+After all implementation fixes were frozen (`test_production_readiness.py` pool/timeout assertion, `<unmatched>` route log masking, explicit `serving_modes` summary), the sealed `holdout` split (`30` cases, *Alder Logistics* + *Boreal Energy*, `bundle_sha256: 8c376f63...b259`) was unsealed and executed **exactly once** per track. These scores describe the implementation at evaluation time. Later code review corrected clause handling and temporal reasoning using separate unit fixtures. The holdout was not rerun and these scores do not validate those fixes.
+
+**Generator-only holdout (`gen-holdout-20261224-113737`, `n=24`, `output_sha256: f4e6711d...452d`):** `reference_controls`: **`11/14`** (`78.6%`).
+
+| Metric | Base | SFT V1 | **SFT V4 (equal/ex)** |
+|---|---:|---:|---:|
+| `single_document` (`5`) raw / guard | `0/5` / `0/5` | `2/5` / `1/5` | **`4/5` / `2/5`** |
+| `multi_document` (`7`) raw / guard / labels | `0/7` / `0/7` / `0/7` | `0/7` / `0/7` / `6/7` | **`1/7` / `0/7` / `5/7`** |
+| `numerical_unit` (`2`) raw / guard | `0/2` / `0/2` | `1/2` / `1/2` | **`2/2` / `2/2`** |
+| `adversarial_near_match` (`5`) `NOT_FOUND` / guard leaks | `0/5` / `0/5` | `0/5` / `0/5` | **`1/5` / `0/5`** |
+| `missing_evidence` (`5`) `NOT_FOUND` / guard leaks | `0/5` / `0/5` | `0/5` / `0/5` | **`3/5` / `1/5` leak** |
+| Total raw positive (`14`) / literal `NOT_FOUND` (`10`) | `0/14` / `0/10` | `3/14` / `0/10` | **`7/14` (`50%`) / `4/10` (`40%`)** |
+| Total negative guard leaks (`10`) / median / p95 s | `0/10` / `1.763s` / `3.129s` | `0/10` / `1.559s` / `2.801s` | **`1/10`** / **`1.446s` / `2.387s`** |
+
+**Application holdout (`app-holdout-20261224-113944`, `n=30`, Postgres + BGE + SFT V1, `output_sha256: 693235a8...e73`):**
+- **Exact status matches:** **`11/30` (`36.7%`)** — **`multi_document: 5/7` (`71.4%`, deterministic `fallback_extractive`)**, `access_control_injection: 2/3` (`1` `not_found`, `1` `refused`, `1` `partial`), `missing_evidence: 3/5`, `adversarial_near_match: 1/5`, `clarification: 0/3` (`3` `not_found`), `numerical_unit: 0/2`, `single_document: 0/5` (`5` `partial`).
+- **Generator coverage:** **`15/30` (`50.0%`, `15` calls)** · `serving_modes`: `fallback_extractive: 15`, `guard: 9`, `calculator: 4`, `extractive_only: 2`, **`model: 0`**, `citation_repairs: 0`.
+- **Source links valid:** **`28/28` (`100%`)** · Latency: median **`0.577s`**, p95 **`2.529s`**.
+
+**Final verification parity:** Re-running the existing `50`-case API benchmark (`application-20261224T114048182208Z`) produced **`0` diffs across all 100 responses across 50 base/SFT pairs** (`39/40`, `48/50`, `40/40`, `0` gen calls). Developer human review of **`104`** Priority 4 responses remains preserved unchanged; independent human grading remains **Pending** (no reviewer available), and **publication remains blocked** (`1/10` holdout V4 missing-evidence guard leak).
+
+### Post-review application regression
+
+Run `application-20261224T115155089979Z` matched the source manifest of the previous complete run ending in `114048182208Z`. Across 50 cases per arm, no answer text, status or ordered source quote changed. Both arms matched 48/50 expected statuses with 40 valid cited replies and zero generator calls. This checks routing and retrieval on the older panel. The separate benchmark v2 holdout was not repeated.

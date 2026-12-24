@@ -109,3 +109,7 @@ For recognized English questions about who performed an action, a cited sentence
 For topic alignment only, related verb forms and measurement terms can connect a question to multiple records. For example, a technician may weigh a sample while a different team logs its weight. The source verifier still checks the original sentence, numbers, conditions and citation index. The check does not rewrite generated claims or add citations.
 
 This is a bounded English rule set. Complex clauses, implicit subjects, unsupported verbs and synonyms can still cause errors. Any rejected candidate follows the existing fallback and source permission checks.
+
+### Multi-clause retrieval and deterministic fallback synthesis
+
+For explicit multi-question prompts (`?`, newlines or `;`), [retrieval.py](../backend/app/services/retrieval.py) applies number/framework filters per clause (so Clause A's numbers never drop Clause B's source), deduplicates normalized quotes and selects one best passage per clause while preferring distinct files. If generation is disabled or fails verification, Chat may run `synthesize_clauses()` from [answer_checks.py](../backend/app/services/answer_checks.py) to present unique verbatim clause sentences (`mode="extractive"`, labeled `fallback_extractive` when a draft was attempted), failing closed on contradictory ties and marking missing clauses `partial`. Studio evaluation keeps unverified candidate drafts marked `not_found` so deterministic synthesis never inflates candidate model scores.

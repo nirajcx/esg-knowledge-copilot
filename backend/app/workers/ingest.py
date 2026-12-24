@@ -1,5 +1,6 @@
 """Run with python -m backend.app.workers.ingest. Optional frozen BGE inference only."""
 
+import json
 import logging
 import time
 from dataclasses import asdict
@@ -17,9 +18,11 @@ from backend.app.services.uploads import temporary_source
 from ml.inference.embeddings import encode
 
 MAX_ATTEMPTS = 3
+_WORKER_LOG = logging.getLogger("esg.worker")
 
 
 def run_one(engine, *, embeddings=False) -> bool:
+    started = time.perf_counter()
     # Bound the lease so a crashed worker cannot strand an upload.
     with Session(engine, expire_on_commit=False) as db, db.begin():
         source = db.scalar(
@@ -45,19 +48,21 @@ def run_one(engine, *, embeddings=False) -> bool:
         source.available_at = datetime.now(UTC) + timedelta(minutes=5)
 
     error = None
+    doc = None
     try:
         if source.attempts > MAX_ATTEMPTS:
-            raise ValueError("Lease exhausted")
-        with temporary_source(source.filename, content) as path:
-            doc = process_file(path, tenant_id=str(source.tenant_id), access_group=group)
-        if group == "staff" and any(
-            FINANCE.search(p.text) or FINANCE.search(p.sheet or "") for p in doc.passages
-        ):
-            raise ValueError("Restricted table")
-        if any("\x00" in p.text for p in doc.passages):
-            raise ValueError("Invalid text")
-        if doc.kind != "source" or doc.access_group != group or doc.sha256 != source.sha256:
-            raise ValueError("Unexpected document class, group or checksum")
+            error = "max_attempts_exceeded"
+        else:
+            with temporary_source(source.filename, content) as path:
+                doc = process_file(path, tenant_id=str(source.tenant_id), access_group=group)
+            if group == "staff" and any(
+                FINANCE.search(p.text) or FINANCE.search(p.sheet or "") for p in doc.passages
+            ):
+                raise ValueError("Restricted table")
+            if any("\x00" in p.text for p in doc.passages):
+                raise ValueError("Invalid text")
+            if doc.kind != "source" or doc.access_group != group or doc.sha256 != source.sha256:
+                raise ValueError("Unexpected document class, group or checksum")
     except ValueError:
         error = "source_rejected"
     except Exception:
@@ -65,7 +70,7 @@ def run_one(engine, *, embeddings=False) -> bool:
         error = "processing_error"
 
     vectors = None
-    if error is None and embeddings and doc.passages:
+    if error is None and doc is not None and embeddings and doc.passages:
         try:
             vectors = encode([p.text for p in doc.passages])
         except (ImportError, RuntimeError, OSError, ValueError):
@@ -84,7 +89,7 @@ def run_one(engine, *, embeddings=False) -> bool:
         )
         if job is None:
             return True  # A later lease owns this file.
-        if error is None:
+        if error is None and doc is not None:
             db.add_all(
                 Passage(
                     tenant_id=job.tenant_id,
@@ -111,6 +116,20 @@ def run_one(engine, *, embeddings=False) -> bool:
                 request_id=job.request_id,
                 action=f"worker.{job.status}",
                 target_id=job.id,
+            )
+        )
+        _WORKER_LOG.info(
+            json.dumps(
+                {
+                    "event": "ingest_job",
+                    "file_id": str(job.id),
+                    "status": job.status,
+                    "attempts": job.attempts,
+                    "passages": job.passage_count or 0,
+                    "error": job.error,
+                    "duration_ms": round((time.perf_counter() - started) * 1000, 2),
+                },
+                separators=(",", ":"),
             )
         )
     return True

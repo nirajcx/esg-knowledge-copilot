@@ -23,7 +23,8 @@ TAG = re.compile(r"\[(S[1-9][0-9]*)\]")
 _NUMBER_RE = re.compile(r"(?<!\w)[+-]?\d+(?:,\d{3})*(?:\.\d+)?%?")
 _NEG_COND_RE = re.compile(
     r"\b(?:not|no|never|cannot|can't|must not|shall not|excluded|excludes|exclude|"
-    r"except|unless|only|subject to|provided that|whereas|however|although|if)\b",
+    r"except|unless|only|subject to|provided that|whereas|however|although|if|"
+    r"until|before|after|because|due to|estimated|unverified|provisional|pending|approximate|approximately)\b",
     re.I,
 )
 _OBLIGATION_RE = re.compile(r"\b(?:must|shall|required|mandatory|may|should|optional)\b", re.I)
