@@ -25,13 +25,22 @@ def diagnostic():
     return row["question"], [Source(s["file"], s["location"], s["quote"]) for s in row["sources"]]
 
 
-def messages(question: str, sources: list[Source]):
+FORMAT_LINE = (
+    "Format: Quote each supporting sentence verbatim followed immediately by [S1] or [S2]. "
+    "If unsupported, reply exactly: NOT_FOUND"
+)
+
+
+def messages(question: str, sources: list[Source], *, format_cue: bool = True):
     records = "\n".join(
         f"[S{i}] {src.file} ({src.location}): {src.quote}" for i, src in enumerate(sources, 1)
     )
+    user = f"Evidence:\n{records}\n\nQuestion: {question}"
+    if format_cue:
+        user += f"\n{FORMAT_LINE}"
     return [
         {"role": "system", "content": SYSTEM},
-        {"role": "user", "content": f"Evidence:\n{records}\n\nQuestion: {question}"},
+        {"role": "user", "content": user},
     ]
 
 

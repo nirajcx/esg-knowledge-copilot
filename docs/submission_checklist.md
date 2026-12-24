@@ -16,22 +16,25 @@
 - [x] [SECURITY.md](../SECURITY.md) + [submission_security_checklist.md](submission_security_checklist.md) — OWASP Web/API/LLM Top 10.
 - [x] [KNOWLEDGE_BASE.md](../KNOWLEDGE_BASE.md) — sources, splits, digests, rights constraints.
 - [x] [TRAINING.md](../TRAINING.md) — Smoke, Stage A CPT, Stage B SFT, and synthetic Colab T4 tenant recovery metrics.
-- [x] [docs/evaluation.md](evaluation.md) — 50-case dev regression + 18-case shared-generator regression results.
+- [x] [docs/evaluation.md](evaluation.md) — 50-case API regression, `replay_guard`, `benchmark-v2` dev + historical one-shot holdout, and zero-training `FORMAT_LINE` prompt ablation.
 - [x] [docs/assignment_compliance_matrix.md](assignment_compliance_matrix.md), [docs/final_project_report.md](final_project_report.md), [docs/interview_preparation.md](interview_preparation.md), [docs/demo_walkthrough.md](demo_walkthrough.md).
 - [ ] Human review & sign-off of [AI_USAGE.md](../AI_USAGE.md).
 
 ## C. Verification
 
-- [x] [Verification record](final_submission_audit.md) covers backend, frontend, browser downloads, notebooks and security checks.
-- [x] [Evaluation evidence](evaluation.md) distinguishes automated results, AI-assisted review and ungraded cases.
-- [ ] After the last change, confirm the delivery revision and the contents of the private handoff against the [artifact manifest](artifact_delivery_manifest.md).
+- [x] [Verification record](final_submission_audit.md) covers local tests, frontend checks, migrations and the private artifact review.
+- [x] [Evaluation evidence](evaluation.md) distinguishes automated checks, AI-assisted review, developer 104-response grades, and deferred independent review.
+- [x] [Artifact manifest](artifact_delivery_manifest.md) records verified SHA-256 digests for training packs, adapters, `benchmark-v2` bundle/runs, and prompt-ablation runs.
+- [ ] After the last commit/push, confirm the delivery revision and private handoff package against the [artifact manifest](artifact_delivery_manifest.md).
 
 ## D. Private Artifact Delivery (Offline / Authorized Channel Only)
 - [ ] Confirm third-party license compliance for all included datasets and base model (`Qwen2.5-1.5B-Instruct` Apache 2.0, `BAAI/bge-small-en-v1.5` MIT).
 - [ ] Transfer the approved model files and training data through an authorized private channel. Verify the recipient can open the files and reproduce the manifest digests.
-- [ ] Deliver the permitted test questions and paired results privately with the submission. Keep raw evaluation data out of Git.
+- [ ] Deliver permitted test questions and paired results privately with the submission (do **not** reuse `benchmark-v2` holdout for tuning or commit raw evaluation data).
 
-## E. Separate release and demo work
+## E. Separate Release & Manual Colab Tasks
 
-- [ ] Complete independent human grades on 50 API pairs, 54 three-arm responses and the four Studio cases before release.
-- [ ] Optional: record a 5–10 minute screen recording following [demo_walkthrough.md](demo_walkthrough.md).
+- [x] Developer completed blinded grading on **104** Priority 4 response cards (preserved in [evaluation.md#developer-human-review](evaluation.md#developer-human-review); not independent).
+- [ ] **Deferred (`Pending`):** Independent human grades on a fresh unseen panel and the four Studio cases before any model release.
+- [ ] **Manual Colab T4:** Verify cross-session checkpoint resume (`>10` updates) on revised `04_tenant_adapter.ipynb` (`7276eb7e...20bd`) with `shared_sft`.
+- [ ] Optional: record a 5–10 minute screen recording following [demo_walkthrough.md](demo_walkthrough.md) and export [final_project_report.md](final_project_report.md) to PDF.

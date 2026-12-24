@@ -79,6 +79,12 @@ def _row(fields: dict[str, str], filename: str = "data.csv") -> TableRow:
             "West Mill logged 1,400 kilolitres of water in January.",
             "East Hub logged 1,400 kilolitres of water in January.",
         ),
+        # Cross-document / wrong proper-noun entity modifier ("the North packaging audit")
+        (
+            "When is the North packaging audit due?",
+            "The North packaging audit is due in September.",
+            "The South packaging audit is due in July.",
+        ),
     ],
 )
 def test_paired_positive_and_negative_controls_under_permutation(

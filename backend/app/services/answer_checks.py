@@ -40,10 +40,13 @@ _ACTIONS = {
     "collect": r"collect(?:s|ed|ing)?",
     "inspect": r"inspect(?:s|ed|ing)?",
     "measure": r"measur(?:e[ds]?|ing)|weigh(?:s|ed|ing)?",
+    "build": r"build(?:s|ing)?|built|construct(?:s|ed|ing)?|install(?:s|ed|ing)?",
+    "design": r"design(?:s|ed|ing)?",
 }
 _ACTION_PATTERNS = {name: re.compile(rf"\b(?:{forms})\b", re.I) for name, forms in _ACTIONS.items()}
 _ACTOR = re.compile(
-    r"\b(?:who|which (?:team|department|person|role|contractor|vendor|supplier))\s+"
+    r"\b(?:who|which (?:[\w-]+\s+){0,2}(?:team|department|person|role|contractor|vendor|"
+    r"supplier|firm|company|agency|consultant|auditor|provider|operator|partner))\s+"
     r"(?:(?:can|may|must|shall|should|will|is responsible for|is required to)\s+)?",
     re.I,
 )
@@ -56,6 +59,9 @@ def _topic(text):
             continue
         if word in {"weight", "weights", "measurement", "measurements"}:
             words.add("measure")
+            continue
+        if word in {"delivery", "deliveries", "delivered", "delivers", "deliver"}:
+            words.add("deliver")
             continue
         action = next(
             (name for name, pattern in _ACTION_PATTERNS.items() if pattern.fullmatch(word)), None
@@ -207,6 +213,62 @@ _LOCATION = re.compile(
     r"([A-Z][a-z]+(?:-[A-Za-z0-9]+)?)(?!(?:'s|\u2019s)\b)\b"
 )
 _NAMED_SITE = re.compile(rf"\b([A-Z][a-z]+(?:[- ][A-Z][a-z]+)?\s+{_SITE_NOUN})\b")
+_ENTITY_MODIFIER = re.compile(
+    r"\bthe\s+([A-Z][a-z]{2,})(?!(?:'s|\u2019s)\b)\s+"
+    r"(?!of\b|and\b|or\b|in\b|at\b|for\b|to\b|by\b|is\b|are\b|was\b|were\b)[a-z]{3,}\b"
+)
+_ENTITY_IGNORE = frozenset(
+    {
+        "Scope",
+        "January",
+        "February",
+        "March",
+        "April",
+        "May",
+        "June",
+        "July",
+        "August",
+        "September",
+        "October",
+        "November",
+        "December",
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "Annual",
+        "Monthly",
+        "Quarterly",
+        "Weekly",
+        "Daily",
+        "Total",
+        "Standard",
+        "General",
+        "Direct",
+        "Indirect",
+        "Global",
+        "Local",
+        "National",
+        "Regional",
+        "Corporate",
+        "Internal",
+        "External",
+        "Primary",
+        "Secondary",
+        "Final",
+        "Initial",
+        "New",
+        "Old",
+        "First",
+        "Second",
+        "Third",
+        "Fourth",
+        "Fifth",
+    }
+)
 
 
 def _normalized_question(question):
@@ -244,7 +306,7 @@ def _requested_fact_missing(question, claim):
     """Check specific attributes in a single claim, never in the unused evidence."""
     q, body = _normalized_question(question), claim.lower()
     if re.search(
-        r"\b(?:what (?:was|is|were|are) (?:the )?(?:\w+ ){0,3}(?:cost|price|fee)s?|"
+        r"\b(?:what (?:(?:was|is|were|are) (?:the )?)?(?:\w+ ){0,3}(?:cost|price|fee)s?|"
         r"how much (?:did .* cost|was (?:paid|spent)))\b(?! (?:policy|method|rule|formula|definition))",
         q,
     ):
@@ -282,6 +344,9 @@ def _requested_fact_missing(question, claim):
         if name not in {"Scope", "Site", "Plant", "Facility", "Station"} and not re.search(
             rf"\b{re.escape(name)}\b", claim, re.I
         ):
+            return True
+    for entity in _ENTITY_MODIFIER.findall(question):
+        if entity not in _ENTITY_IGNORE and not re.search(rf"\b{re.escape(entity)}\b", claim, re.I):
             return True
     return False
 
@@ -500,6 +565,110 @@ def synthesize_clauses(question: str, sources: list[str]) -> VerifiedDraft:
         "deterministic_multi_clause_synthesis",
         " ".join(rendered),
         tuple(used_indices),
+    )
+
+
+_SINGLE_CAUTION_RE = re.compile(
+    r"\b(?:unless|except\w*|however|instead|overrid\w*|supersed\w*|obsolete|draft|proposed|"
+    r"not|never|no longer|incorrect|invalid|example only|only if|subject to|previously|"
+    r"formerly|exclud\w*|prohibit\w*)\b",
+    re.I,
+)
+_YES_NO_Q_RE = re.compile(r"^\s*(?:is|are|was|were|can|could|may|should|do|does|did)\b", re.I)
+_PURPOSE_Q_RE = re.compile(r"\bpurpose of\b", re.I)
+_PURPOSE_ANS_RE = re.compile(
+    r"\b(?:purpose|used to|helps?|allows?|gives?|in order to|so that|to (?:compare|measure|track|assess))\b",
+    re.I,
+)
+_DURATION_Q_RE = re.compile(r"\bhow long\b", re.I)
+_DURATION_ANS_RE = re.compile(
+    r"\b\d+(?:\.\d+)?\s+(?:(?:calendar|working|business|full)\s+)*(?:days?|weeks?|months?|years?|hours?)\b",
+    re.I,
+)
+_CLASSIFY_SCOPE_Q_RE = re.compile(
+    r"\b(?:which|what)\s+scope\b|\bassigned to scope\s*[123]\b|\bclassified\b", re.I
+)
+_SCOPE_ANS_RE = re.compile(r"\bscope\s*[123]\b", re.I)
+
+
+def _single_clause_answer_type_ok(clause: str, sent: str) -> bool:
+    """Ensure a single extracted sentence actually answers the requested question type."""
+    if _YES_NO_Q_RE.search(clause):
+        return False
+    if _PURPOSE_Q_RE.search(clause) and not _PURPOSE_ANS_RE.search(sent):
+        return False
+    if _DURATION_Q_RE.search(clause) and not _DURATION_ANS_RE.search(sent):
+        return False
+    if _CLASSIFY_SCOPE_Q_RE.search(clause) and not _SCOPE_ANS_RE.search(sent):
+        return False
+    # For "Which/What scope covers X?" require every requested noun in the sentence.
+    m_scope = re.match(
+        r"^\s*(?:which|what)\s+scope\s+(?:normally\s+|usually\s+)?(?:covers?|includes?|contains?)\s+(.+)$",
+        clause.strip().rstrip("?."),
+        re.I,
+    )
+    if m_scope:
+        wanted = _topic(m_scope[1])
+        if wanted and not wanted.issubset(_topic(sent)):
+            return False
+    return True
+
+
+def synthesize_single_clause(
+    question: str, sources: list[str], *, min_overlap: int = 2, min_ratio: float = 0.5
+) -> VerifiedDraft:
+    """Conservative single-sentence verbatim extraction over authorized records.
+
+    Promotes one unique, unambiguous verbatim sentence ONLY when:
+    - the question is not a yes/no or multi-clause prompt;
+    - the source passage has no caution/negation/exception qualifiers;
+    - the sentence passes full verify_answer() checks and matches the question type;
+    - topic coverage meets minimum overlap and ratio thresholds with no ties.
+    Callers MUST label accepted output as mode='extractive' (never model-generated).
+    """
+    clauses = [c.strip() for c in re.split(r"[?;\n]+", question) if c.strip()]
+    if len(clauses) != 1 or not sources:
+        return VerifiedDraft(False, "not_single_clause", "")
+    clause = clauses[0]
+    if _YES_NO_Q_RE.search(clause):
+        return VerifiedDraft(False, "unsupported_question_type", "")
+    topic = _topic(clause)
+    if len(topic) < min_overlap:
+        return VerifiedDraft(False, "insufficient_topic", "")
+    candidates: list[tuple[int, int, str]] = []
+    for s_idx, src in enumerate(sources):
+        if _SINGLE_CAUTION_RE.search(src):
+            continue
+        for sent in _split_source_sentences(src):
+            sent_norm = _normalize_span(sent)
+            if len(sent_norm) < 12:
+                continue
+            ov = len(topic.intersection(_topic(sent)))
+            if ov < min_overlap or (ov / len(topic)) < min_ratio:
+                continue
+            if not _single_clause_answer_type_ok(clause, sent):
+                continue
+            tagged = f"{sent} [S{s_idx + 1}]"
+            if verify_answer(clause, tagged, sources).accepted:
+                candidates.append((ov, s_idx, sent))
+    if not candidates:
+        return VerifiedDraft(False, "no_supported_sentence", "")
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    best_ov = candidates[0][0]
+    tied_best = [
+        c
+        for c in candidates
+        if c[0] == best_ov and _normalize_span(c[2]) != _normalize_span(candidates[0][2])
+    ]
+    if tied_best:
+        return VerifiedDraft(False, "ambiguous_evidence", "")
+    s_idx, sent = candidates[0][1], candidates[0][2]
+    ending = "." if not sent.endswith((".", "!", "?")) else ""
+    return VerifiedDraft(
+        True,
+        "deterministic_single_clause_synthesis",
+        f"{sent}{ending} [S1]",
+        (s_idx,),
     )
 
 

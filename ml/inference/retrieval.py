@@ -25,8 +25,13 @@ class Source:
     year: int | None = None
 
 
+_TOKEN_RE = re.compile(r"[a-z0-9]+")
+_POSSESSIVE_RE = re.compile(r"(?:'|\u2019)s\b")
+
+
 def terms(text):
-    return [token for token in re.findall(r"[a-z0-9]+", text.lower()) if token not in STOP]
+    cleaned = _POSSESSIVE_RE.sub("", text.lower())
+    return [token for token in _TOKEN_RE.findall(cleaned) if token not in STOP]
 
 
 def load_corpus():
@@ -84,9 +89,6 @@ class Index:
         return [src for score, src in hits[:limit] if score >= 0.60 * hits[0][0]]
 
 
-_TOKEN_RE = re.compile(r"[a-z0-9]+")
-
-
 def search_sources(sources, question, *, limit=2):
     """Single-query BM25 without materializing full vocabulary df or non-matching Counters.
 
@@ -106,7 +108,7 @@ def search_sources(sources, question, *, limit=2):
     df = dict.fromkeys(words, 0)
     total_len = 0
     for src in docs:
-        doc_tokens = [t for t in _TOKEN_RE.findall(src.quote.lower()) if t not in STOP]
+        doc_tokens = terms(src.quote)
         doc_len = len(doc_tokens)
         total_len += doc_len
         seen_in_doc = set()

@@ -58,18 +58,43 @@ def classification(q, sources):
         r"how (?:do|should) we classify|where (?:do|does)) (.+?)(?: belong(?: in (?:a |the )?corporate inventory)?)?",
         q,
     )
+    passive = None
     if not match:
-        return
-    wanted = scope_terms(match[1])
+        passive = re.fullmatch(r"how are (.+?) classified", q)
+        if not passive:
+            return
+    subject_text = match[1] if match else passive[1]
+    wanted = scope_terms(subject_text)
     fuels = {"gas", "oil", "diesel", "petrol"}
     fuel = wanted & fuels
     if "combustion" in wanted and "owned" in wanted:
         # Classify the equipment's combustion, without asserting a fuel-specific factor.
         wanted -= {"gas", "natural", "oil", "fuel", "diesel", "petrol"}
-    if len(wanted) < 2 or not wanted.intersection({"purchased", "owned", "external", "combustion"}):
+    if not passive and (
+        len(wanted) < 2 or not wanted.intersection({"purchased", "owned", "external", "combustion"})
+    ):
+        return
+    if passive and len(wanted) < 2:
         return
     for source in sources:
         for line in sentences(source.quote):
+            if passive:
+                p_hit = re.search(r"\bclassified (?:under|in|as) scope ([1-3])\b", line, re.I)
+                if not p_hit or len(re.findall(r"\bscope [123]\b", line, re.I)) != 1:
+                    continue
+                if (
+                    CAUTION.search(line.lower())
+                    or has_scope_exception(source.quote)
+                    or re.search(
+                        r"\b(?:excluding|excludes?|except|if|may|might|example only)\b",
+                        line.lower(),
+                    )
+                ):
+                    continue
+                if wanted <= scope_terms(line.lower()):
+                    label = f"Scope {p_hit[1]}"
+                    yield label, f"{label} applies to this activity. {line} [S1]", [source]
+                continue
             definition = re.match(
                 r"(?:Examples of )?scope ([1-3])(?: emissions?)?(?:\s*\([^)]*\))?(?::| (?:includes?|covers?|are|result|is)\b)",
                 line,

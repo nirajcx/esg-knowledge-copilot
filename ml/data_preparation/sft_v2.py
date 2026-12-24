@@ -66,7 +66,7 @@ def prose(split, task, question, docs, indices):
         split=split,
         task=task,
         question=question,
-        prompt=messages(question, records)[1]["content"],
+        prompt=messages(question, records, format_cue=False)[1]["content"],
         answer=answer,
         sources=docs,
         citations=re.findall(r"\[S\d+\]", answer),

@@ -26,12 +26,16 @@ def test_integrity_fails_closed(tmp_path):
 
 
 def test_prompt_matches_supervised_format():
-    system, user = messages("How much?", [NOTE])
+    system, user = messages("How much?", [NOTE], format_cue=False)
     assert system["role"] == "system"
     assert user == {
         "role": "user",
         "content": "Evidence:\n[S1] sample.pdf (page 2): The site recorded 14 tonnes of material.\n\nQuestion: How much?",
     }
+    sys_cue, user_cue = messages("How much?", [NOTE])
+    assert sys_cue == system
+    assert user_cue["content"].startswith(user["content"] + "\nFormat: ")
+    assert "NOT_FOUND" in user_cue["content"]
 
 
 def test_retrieval_ranks_definition_and_abstains():
@@ -69,3 +73,18 @@ def test_only_cited_evidence_supports_numbers():
     assert ask("14 tonnes. [S3]").reason == "invalid_citation"
     assert ask("0 tonnes. [S1]").reason == "unsupported_number"
     assert ask("14 tonnes.").status == "unsupported"
+
+
+def test_historical_training_rows_keep_original_prompt():
+    from ml.data_preparation.sft_v2 import prose
+    from ml.data_preparation.sft_v3 import prose_inline
+    from ml.evaluation.prompt_ablation import build_variant
+
+    question = "How much material?"
+    docs = [{"file": NOTE.file, "quote": NOTE.quote}]
+    for build in (prose, prose_inline):
+        row = build("train", "guidance", question, docs, [0])
+        assert row["prompt"].endswith("Question: " + question)
+    chat, _, order = build_variant("user_format_cue", question, [NOTE.quote])
+    assert order == [1]
+    assert chat == messages(question, [Source("record", "1", NOTE.quote)])

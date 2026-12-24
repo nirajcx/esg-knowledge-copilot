@@ -10,18 +10,20 @@ Original brief `PS_Assignment_Enterprise_Domain_Foundation_Model_Knowledge_Copil
 
 | Check | Command / Scope | Measured Result |
 |---|---|---|
-| Ruff lint & formatting | `uv run --locked ruff check . && uv run --locked ruff format --check .` | **Passed** (`180 files already formatted`) |
-| Default backend/ML suite | `uv run --locked pytest -q` | **372 passed, 35 skipped** including V3 and V4 notebook checks |
-| Final PostgreSQL suite | `ESG_TEST_POSTGRES=1 uv run --locked pytest -q` | 403 passed, 4 skipped |
-| Full offline integration | PostgreSQL, BGE, MPS | 405 passed, browser skipped before the final clause-ranking fix |
-| Browser E2E | Isolated production build, API 8198 and frontend 3198 | Chrome passed separately, including HTTP errors, float preservation and byte-exact downloads |
-| Frontend TypeScript & build | `npm --prefix frontend run check && npm --prefix frontend run build` | **Passed** (Next.js 16.4.6 production build) |
-| Alembic migration and drift | Persistent demo and disposable test databases | 0010 at head, no drift |
-| Static notebooks | AST syntax, `nbformat == 4`, empty outputs, safety switches `False` | **6 notebooks checked OK** (`4` repo + `03_sft_v3` + `03_sft_v4`; `04_tenant_adapter.ipynb`: `7276eb7e...20bd`) |
-| OpenAPI contract | `create_app().openapi()` | **OpenAPI 3.1.0, 49 paths** |
+| Ruff lint & formatting | `uv run --locked ruff check . && uv run --locked ruff format --check .` | **Passed** (`182 files already formatted`) |
+| Default backend/ML suite | `uv run --locked pytest -q` | **`392 passed, 35 skipped`** (includes `test_dev_failure_regressions`, `test_verification_controls`, `test_multi_document_grounding`, `test_production_readiness`, `test_benchmark_v2`) |
+| PostgreSQL integration suite | `ESG_TEST_POSTGRES=1 uv run --locked pytest -q` | **`423 passed, 4 skipped`** |
+| Archived guard replay | `uv run --offline --locked python -m ml.evaluation.replay_guard` | **`20/20` controls, `0/10` neg leaks**, `10/10` single, `3/10` multi repair (V3 & V4) |
+| 50-case paired API regression | `application-20261224T123539059679Z` vs `122907219638Z` | **`0` answer, status or ordered evidence differences** across 100 base+sft responses (`39/40`, `48/50`, `59/59` links, `0` gen) |
+| Browser E2E (prior isolated run) | Isolated production build, API 8198 and frontend 3198 | Chrome passed separately, including HTTP errors, float preservation and byte-exact downloads |
+| Frontend TypeScript & build | `npm --prefix frontend run check && npm --prefix frontend run build` | **Passed** (`tsc --noEmit` + Next.js 16.4.6 build in `730ms`) |
+| Alembic migration and drift | `alembic current && alembic check` | **`0010 (head)`**, `No new upgrade operations detected.` |
+| Static notebooks | AST syntax, `nbformat == 4`, empty outputs, safety switches `False` | **`4` repo + `5` ignored notebooks checked OK** (`0` issues; `04_tenant_adapter.ipynb`: `7276eb7e...20bd`) |
+| OpenAPI contract | `create_app().openapi()` | **OpenAPI 3.1.0, `49` paths** |
 | Original reference integrity | SHA-256 on Downloads DOCX & ZIP | **Exact match** (`c710f845...435a` and `1baa39ed...238c`; all 9 ZIP members verified) |
 | Lockfile and package audit | uv lock, pip-audit, npm audit | See [security review](../SECURITY.md#dependency-review) |
-| Tracked secrets & private artifacts | `git ls-files` + `git grep` | **`0` private files, `0` secrets/keys/tokens, `0` hardcoded `/Users/` paths in code** |
+| Tracked secrets & private artifacts | `git ls-files` + regex scan | **`209` tracked files, `0` private files, `0` secrets/keys/tokens, `0` `/Users/` paths** |
+| Tracked markdown links | All `33` tracked `.md` files | **`0` broken links** |
 
 ## Reproduction and scope
 

@@ -271,6 +271,73 @@ class ConflictingFacts(Exception):
     """Two distinct statements support the same relation."""
 
 
+def prose_grid_factor(question, sources):
+    """Extract a single unambiguous prose grid emission factor matching explicit year, method, site, and unit."""
+    q = " ".join(question.split()).rstrip("?.!")
+    if re.search(r"\b(?:and|or|why|compare|not|except)\b|[;?]", q, re.I):
+        return None
+    years = re.findall(r"\b(?:19|20)\d{2}\b", q)
+    methods = re.findall(r"\b(location|market)[- ]based\b", q, re.I)
+    if len(years) != 1 or len(methods) != 1 or not re.search(r"\bfactors?\b", q, re.I):
+        return None
+    if re.search(r"\b(?:methane|ch4|nitrous oxide|n2o|sulfur hexafluoride|sf6)\b", q, re.I):
+        return None
+    site_re = re.compile(
+        r"\b([A-Z][a-z]+(?:[- ][A-Z][a-z]+)?\s+(?:Hub|Plant|Mill|Depot|Yard|Lab|Annex|Office|"
+        r"Branch|Site|Facility|Station|Terminal|Factory|Warehouse|Campus|Center|Centre))\b"
+    )
+    sites = site_re.findall(q)
+    if len(sites) != 1:
+        return None
+    year, method, site = years[0], methods[0].lower(), sites[0]
+    owners = re.findall(r"\b([A-Z][\w-]*)['’]s\b", q)
+    intensity = re.compile(
+        r"\b(kg|g|t|tonnes?|grams?|kilograms?)\s*(co2e?)\s*(?:per|/)\s*(\w+)", re.I
+    )
+    requested = intensity.findall(q)
+    val_re = re.compile(
+        r"\b(\d+(?:\.\d+)?)\s*(kg\s*co2e?\s*(?:per|/)\s*(?:kwh|mwh))\b",
+        re.I,
+    )
+    matches = {}
+    for src in sources:
+        if CAUTION.search(src.quote):
+            continue
+        for sent in re.split(r"(?<=[.!?])\s+", " ".join(src.quote.split())):
+            line = sent.strip().rstrip(".")
+            if any(not re.search(rf"\b{re.escape(name)}\b", line, re.I) for name in owners):
+                continue
+            if set(re.findall(r"\b(?:19|20)\d{2}\b", line)) != {year}:
+                continue
+            if (
+                len(site_re.findall(line)) != 1
+                or len(re.findall(r"\b(?:market|location)[- ]based\b", line, re.I)) != 1
+            ):
+                continue
+            if re.search(r"\bresidual\b", q, re.I) and not re.search(r"\bresidual\b", line, re.I):
+                continue
+            if not re.search(rf"\b{method}[- ]based\b", line, re.I):
+                continue
+            if not re.search(rf"\b{re.escape(site)}\b", line, re.I):
+                continue
+            if not re.search(r"\bgrid\b", line, re.I) or not re.search(r"\bfactors?\b", line, re.I):
+                continue
+            hit = val_re.search(line)
+            if not hit or len(val_re.findall(line)) != 1:
+                continue
+            if requested and intensity.findall(line.lower()) != intensity.findall(q.lower()):
+                continue
+            # Ensure requested unit (per kWh vs per MWh) matches when specified.
+            q_unit = re.search(r"\b(?:per|/)\s*(kwh|mwh)\b", question, re.I)
+            if q_unit and q_unit[1].lower() not in hit[2].lower():
+                continue
+            key = f"{hit[1]} {hit[2].lower()}"
+            matches[key] = (f"{line}.", src)
+            if len(matches) > 1:
+                raise ConflictingFacts
+    return next(iter(matches.values()), None)
+
+
 def direct_fact(question, sources):
     q = " ".join(question.casefold().split()).rstrip("?.!")
     if re.search(r"\b(?:and|or|why|compare|not|except)\b|[;?]", q):

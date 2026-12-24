@@ -25,3 +25,7 @@ The local demo is working. The shared and tenant training experiments are comple
 The [60-case synthetic benchmark](docs/evaluation.md#benchmark-v2--fresh-60-case-synthetic-split--dev-baseline-24-december-2026) is complete. Both tracks used the holdout once. The application matched 11/30 expected statuses on that split. Five of seven multi-document statuses matched through extraction. No model draft was served. The V4 generator guard accepted one unsupported negative. Promotion remains blocked.
 
 Use development cases for further fixes. Reserve a new, separate panel for the next blind comparison. See the [audit](docs/final_submission_audit.md) for checks and the [load measurements](SCALING.md) for local performance limits.
+
+### Development progress after the holdout
+
+The [development evaluation](docs/evaluation.md) separates routing and extraction from generation. The application matched 23/30 expected statuses, up from 13/30. The V4 format cue improved multi-document raw support from 1/8 to 8/8, with 7/8 passing the guard. Single-document raw support fell from 5/5 to 3/5. Prioritize false abstentions and source-order sensitivity before another blind comparison.

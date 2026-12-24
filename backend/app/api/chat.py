@@ -13,22 +13,31 @@ from sqlalchemy import insert, literal, select
 
 from backend.app.api.auth import DB, User, audit
 from backend.app.api.search import Question
-from backend.app.db.models import Account, ChatUsageEvent, SourceFile
-from backend.app.services.answer_checks import generate_checked, synthesize_clauses, verify_answer
+from backend.app.db.models import Account, ChatUsageEvent, Passage, SourceFile
+from backend.app.services.answer_checks import (
+    _GASES,
+    _NAMED_SITE,
+    _requested_fact_missing,
+    generate_checked,
+    synthesize_clauses,
+    verify_answer,
+)
 from backend.app.services.calculations import Calculation, CannotAnswer, Result, TableRow, calculate
 from backend.app.services.estimates import estimate_request, join_estimate, missing_evidence
-from backend.app.services.facts import ConflictingFacts, direct_fact
+from backend.app.services.facts import ConflictingFacts, direct_fact, prose_grid_factor
 from backend.app.services.policy_answers import compliance_summary, historical_rule, policy_answer
 from backend.app.services.query_guard import blocked
-from backend.app.services.questions import numeric_intent, parse_calculation
+from backend.app.services.questions import AMOUNT, numeric_intent, parse_calculation
 from backend.app.services.relations import domain_answer
 from backend.app.services.releases import active_release_labels
 from backend.app.services.retrieval import (
     Citation,
+    authorized,
     citation,
     eligible,
     records,
     retrieve,
+    split_clauses,
     verify_quotes,
 )
 from ml.inference.adapters import (
@@ -204,6 +213,26 @@ def compute(body: Calculation, request: Request, db: DB, user: User) -> Answer:
     return calculator(request, db, user, spec=body)
 
 
+_CALC_VERB_RE = re.compile(r"^(?:please )?(?:calculate|compute)\b", re.I)
+_NON_TABLE_PROSE_CUE_RE = re.compile(
+    r"\b(?:location|market)[- ]based\b|\b(?:propane|natural gas|cng|coal|biomass|wood|steam|"
+    r"chilled water|refrigerant|biogenic)\b",
+    re.I,
+)
+
+
+def _prose_factor_fallback_eligible(question: str, has_table_rows: bool) -> bool:
+    """Allow prose fallback when a tenant has no structured CSV rows and the prompt specifies concrete constraints."""
+    if has_table_rows or _CALC_VERB_RE.search(question.strip()) or AMOUNT.search(question):
+        return False
+    return bool(
+        re.search(r"\b(?:19|20)\d{2}\b", question)
+        or _NAMED_SITE.search(question)
+        or _NON_TABLE_PROSE_CUE_RE.search(question)
+        or any(gas.search(question.lower()) for gas in _GASES)
+    )
+
+
 def grounded(body, request, db, user):
     q = body.question
     settings = request.app.state.settings
@@ -234,7 +263,17 @@ def grounded(body, request, db, user):
             return stop()
         calc_reply = calculator(request, db, user, question=q)
         calc_reply.selected_model = selected_model
-        return calc_reply
+        if calc_reply.status != "needs_clarification":
+            return calc_reply
+        has_rows = (
+            db.scalar(select(Passage.id).where(authorized(user), Passage.row.is_not(None)).limit(1))
+            is not None
+        )
+        if not _prose_factor_fallback_eligible(q, has_rows):
+            return calc_reply
+        prose_calc_fallback = calc_reply
+    else:
+        prose_calc_fallback = None
     try:
         match = estimate_request(q)
         if match and body.scope != "shared":
@@ -278,6 +317,11 @@ def grounded(body, request, db, user):
         supported = (
             supported or missing_evidence(q, items.values()) or domain_answer(q, items.values())
         )
+        if not supported and prose_calc_fallback is not None:
+            factor_fact = prose_grid_factor(q, items.values())
+            if factor_fact:
+                text, source = factor_fact
+                supported = (f"{text} [S1]", [source])
         if not supported:
             fact = direct_fact(q, items.values())
             if fact:
@@ -334,7 +378,13 @@ def grounded(body, request, db, user):
     except (OSError, ValueError):
         raise HTTPException(503, "Source library unavailable") from None
     if not matches:
-        return stop()
+        return (
+            prose_calc_fallback
+            if prose_calc_fallback is not None
+            and not re.search(r"\b(?:19|20)\d{2}\b", q)
+            and not any(gas.search(q.lower()) for gas in _GASES)
+            else stop()
+        )
     fallback_reason: str | None = None
     # A year mentioned in prose is not verified reporting-year metadata.
     # Keep matching excerpts available without sending undated sources to the model.
@@ -429,7 +479,11 @@ def grounded(body, request, db, user):
     # Degraded/extractive mode stays strictly separate from model generation.
     # For multi-clause questions, surface exact verified clause sentences when
     # unambiguous (honestly partial if any clause lacks verified support).
-    synth = synthesize_clauses(q, [m.quote for m in matches])
+    # Single-clause rejected drafts and generic policy excerpts stay 'partial'
+    # so users never mistake a fallback quote for an approved model answer.
+    quotes = [m.quote for m in matches]
+    clauses = split_clauses(q)
+    synth = synthesize_clauses(q, quotes)
     if synth.accepted:
         selected = [matches[i] for i in synth.citation_indices]
         return checked(
@@ -462,6 +516,10 @@ def grounded(body, request, db, user):
                 sources=selected,
             ),
         )
+    # Single-clause hits that fail explicit site/year/gas/currency/unit constraints
+    # across every excerpt must return not_found rather than misleading partial quotes.
+    if len(clauses) == 1 and all(_requested_fact_missing(q, m.quote) for m in matches):
+        return stop()
     answer = "Relevant source excerpts" + "".join(
         f"\n“{m.quote}” [S{i}]" for i, m in enumerate(matches, 1)
     )

@@ -62,7 +62,16 @@ def activity_request(q):
     )
 
 
+_MULTI_CLAUSE_SPLIT = re.compile(r"(?<=\?)\s*|\n+|;\s*")
+_FACTOR_UNIT_RE = re.compile(
+    r"\b(?:kg|g|t)\s*co2e?\s*(?:per|/)\s*(?:kwh|mwh|wh|l|litres?|liters?|kl)\b", re.I
+)
+
+
 def numeric_intent(question):
+    clauses = [p.strip() for p in _MULTI_CLAUSE_SPLIT.split(question.strip()) if p.strip()]
+    if len(clauses) >= 2:
+        return False
     q = question.lower()
     if re.match(r"^(?:please )?(?:calculate|compute)\b", q):
         return True
@@ -116,13 +125,18 @@ def parse_calculation(question: str, rows: list[TableRow]) -> Calculation:
         raise CannotAnswer(
             "Confirm the scope and activity before calculating electricity emissions."
         )
-    if re.search(r"\b(?:gallons?|miles?|pounds?|kilograms?|kg|m3)\b", q):
+    unit_check = _FACTOR_UNIT_RE.sub("", q)
+    if re.search(r"\b(?:gallons?|miles?|pounds?|kilograms?|kg|m3)\b", unit_check):
         raise CannotAnswer("Provide only compatible electricity or fuel activity units.")
     if not activities and amounts and amounts[0][1].endswith("wh"):
         activities = ["GRID_ELEC"]
     if len(activities) != 1:
         raise CannotAnswer("Specify one activity (electricity, diesel, petrol or LPG).")
     code = activities[0]
+    for phrase in _FACTOR_UNIT_RE.findall(q):
+        expected = "kwh" if code == "GRID_ELEC" else r"(?:l|litres?|liters?)"
+        if not re.fullmatch(rf"kg\s*co2e\s*(?:per|/)\s*{expected}", phrase):
+            raise CannotAnswer("Request the factor in its recorded kgCO2e unit.")
     months = re.findall(r"\b(?:19|20)\d\d-\d\d\b", q)
     months.extend(f"{year}-{MONTHS[name]:02d}" for name, year in MONTH_PATTERN.findall(q))
     if re.search(r"\d\s+(?:and\s+)?\d[\d,.]*\s*(?:[mk]?wh|litres?|liters?|kl|l)\b", q):

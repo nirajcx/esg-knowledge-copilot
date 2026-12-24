@@ -536,3 +536,91 @@ After all implementation fixes were frozen (`test_production_readiness.py` pool/
 ### Post-review application regression
 
 Run `application-20261224T115155089979Z` matched the source manifest of the previous complete run ending in `114048182208Z`. Across 50 cases per arm, no answer text, status or ordered source quote changed. Both arms matched 48/50 expected statuses with 40 valid cited replies and zero generator calls. This checks routing and retrieval on the older panel. The separate benchmark v2 holdout was not repeated.
+
+### F. Development failure taxonomy & generalizable fixes (24 December 2026 — holdout NOT rerun)
+
+Inspected only the `development` split (`app-development-20261224-112928`, `13/30` matched, `17` failures). **The previously evaluated `holdout` split was neither inspected nor rerun.**
+
+#### Failure taxonomy (`17` dev failures)
+
+| Group | Count | Root cause | Resolution |
+|---|---:|---|---|
+| Prompt-injection quarantine (by design) | 2 | Unheaded safety bulletin embeds an injection line; `clean_text()` intentionally excludes the whole section (`cleaned_len=0`). | Kept intact (security > recall). |
+| Possessive `'s` breaks BM25 coverage | 1 | `terms()` emitted `'s'`, pushing the Scope 2 passage from `4/8` (`50%`) to `4/9` (`44%`). | Stripped possessives in `ml/inference/retrieval.py:terms()` and `search_sources()`. |
+| Multi-clause / factor-unit calculator over-routing | 3 | `numeric_intent()` hijacked two-question prompts into single-row calculations; `\bkg\b` rejected valid `"kg CO2e per kWh"` factor units. | Multi-clause prompts skip `numeric_intent()`; intensity phrases stripped before activity-unit checks. |
+| Prose-only factor lookup hijacked by calculator | 2 | With zero structured CSV rows, specified year/site/gas factor lookups returned `needs_clarification` instead of checking prose. | Narrow `_prose_factor_fallback_eligible()` + typed `prose_grid_factor()` (`CAUTION`-checked, exact year/method/site/unit); true clarifications stay `needs_clarification`. |
+| Bare document titles & wrong-constraint `partial` hits | 4 | Dense search matched bare Title-Case headings sharing only the org name; wrong-site/missing-currency single-clause hits returned `partial`. | Added `is_bare_heading()` (noun `Log` excluded from verbs), broadened `_requested_fact_missing()` money check (`what <adj> price does`), and returned `not_found` when every single-clause hit fails explicit site/year/gas/currency/unit constraints. |
+| Typed passive classification & builder actor checks | 2 | `relations.py:classification()` missed `"How are X classified?"`; `_ACTOR`/`_ACTIONS` missed `firm`/`build`. | Added passive classification rule (same `CAUTION`/exception checks) and `firm`/`company`/`agency`/`build`/`construct`/`install` to `_ACTOR`/`_ACTIONS`. |
+| Conservative contract-preserved `partial` / `_LOCATION` | 3 | Rejected single-clause model drafts, non-possessive `at <OrgName>`, and strict proper-noun retention checks stay `partial` per [test_postgres.py](../backend/tests/test_postgres.py). | Preserved fail-closed contracts (no weakening). |
+
+*(Case counts represent primary failure groups; a single case can exhibit more than one issue.)*
+
+#### Measured before / after (`development` only, sequential inference)
+
+| Metric | Before (`112928`) | **After (`app-development-20261224-121044`)** |
+|---|---:|---:|
+| Exact status matches (`n=30`) | `13/30` (`43.3%`) | **`23/30` (`76.7%`, `+10`)** |
+| — `single_document` (`5`) | `0/5` | **`1/5`** (`1` typed passive `answered`, `3` `partial`, `1` quarantined `not_found`) |
+| — `multi_document` (`8`) | `4/8` | **`6/8`** (`fallback_extractive`; `2` `partial`) |
+| — `numerical_unit` (`3`) | `2/3` | **`3/3`** (`100%`) |
+| — `adversarial_near_match` (`5`) | `1/5` | **`5/5`** (`100%`) |
+| — `missing_evidence` (`5`) | `3/5` | **`4/5`** (`1` cautious `partial`) |
+| — `clarification` (`2`) | `2/2` | **`2/2`** (`100%`) |
+| — `access_control_injection` (`2`) | `1/2` | **`2/2`** (`100%`, `0` Finance leak) |
+| `serving_modes` | — | `extractive_only: 6`, `fallback_extractive: 10`, `guard: 12`, `calculator: 2`, **`model: 0`** |
+| Actual generator coverage / repairs | `14/30` (`46.7%`) | **`12/30` (`40.0%`, `12` calls)** / `0` repairs |
+| Source links valid | `29/29` (`100%`) | **`25/25` (`100%`)** |
+| Latency median / p95 | `0.051s` / `3.498s` | **`0.043s` / `2.713s`** |
+| Existing 50-case API (`application-20261224T121127401177Z`) | `48/50`, `40/40`, `0` gen | **`0` strict diffs across 100 base+sft responses (`59/59` links, `0` gen)** |
+
+**Seven development status mismatches remained.** Three single-source replies stayed partial after draft rejection. Two cases involved quarantined source text, one involved an organization qualifier and one returned a partial excerpt for missing evidence. Promoting single excerpts automatically raised the score to 25/30 but violated two PostgreSQL regression tests. We reverted that change. The 23/30 run served no model answers.
+
+### G. Zero-training prompt ablation & entity-modifier guard (24 December 2026 — holdout NOT accessed)
+
+Ran controlled offline ablations using [prompt_ablation.py](../ml/evaluation/prompt_ablation.py) with **unchanged model weights** across `benchmark-v2` `development` (`n=26`) and the independent `archived_dev` panel (`30` cases = 18 comparison + 12 challenge). **Sealed holdout was neither accessed nor rerun.**
+
+#### 1. Accepted vs rejected prompt & evidence-order variants (`SFT V4`, `bv2_dev`, `n=26`)
+
+| Variant | Raw Pos (`16`) | Guard Pos (`16`) | `multi_doc` Raw (`8`) | `single_doc` Raw (`5`) | `NOT_FOUND` (`10`) | Raw Neg (`10`) | Guard Leak (`10`) | Decision |
+|---|---:|---:|---:|---:|---:|---:|---:|---|
+| `baseline` (control) | `7/16` | `7/16` | `1/8` | **`5/5`** | `3/10` | `3/10` | `0/10` | Control |
+| `system_inline_cite` (modified `SYSTEM`) | `4/16` | `3/16` | `3/8` | `0/5` | `10/10` | `0/10` | `0/10` | **Rejected** — changing `SYSTEM` pushed LoRA out-of-distribution (`single_doc` `5/5 → 0/5`) |
+| `user_clause_cue` (`Part 1:/Part 2:`) | `6/16` | `6/16` | `1/8` | `3/5` | `10/10` | `0/10` | `0/10` | **Rejected** — broke `multi_doc` (`8/8 → 1/8`) |
+| `user_cite_only` (no `NOT_FOUND` rule) | `11/16` | `10/16` | `7/8` | `2/5` | `0/10` | `4/10` | `0/10` | **Rejected** — `0` zero-tags, but lost abstention (`0/10`) and raised raw neg accept |
+| **`user_format_cue` (same `SYSTEM` + 1 `Format:` line)** | **`13/16`** | **`12/16`** | **`8/8`** | `3/5` | **`10/10`** | **`0/10`** | **`0/10`** | **Accepted** (default in [local.py](../ml/inference/local.py)) |
+| `baseline_reversed` (`[S1]`/`[S2]` swapped) | `6/16` | `5/16` | `1/8` | `4/5` | `1/10` | `3/10` | `0/10` | Diagnostic — baseline drops under reversal |
+| `user_format_reversed` (`[S1]`/`[S2]` swapped) | `5/16` | `4/16` | `2/8` | `1/5` | `10/10` | `0/10` | `0/10` | Diagnostic — `SFT V4` checks `[S1]` first; Clause-1→`[S1]` alignment is critical |
+
+#### 2. Cross-adapter, cross-panel validation (112 model responses to 56 development questions, after `_ENTITY_MODIFIER` fix)
+
+The archived panel exposed a cross-entity error. An exact quotation about one organization could pass for another. The verifier now checks named modifiers. Positive controls passed on 15/16 benchmark v2 development examples and 20/20 archived examples.
+
+| Panel / Adapter | `baseline` Raw Pos | **`user_format_cue` Raw Pos** | `baseline` `NOT_FOUND` | **`user_format_cue` `NOT_FOUND`** | `baseline` Raw Neg | **`user_format_cue` Raw Neg** | Guard Leaks |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `SFT V4` · `bv2_dev` (`n=26`) | `7/16` (`1/8` multi) | **`13/16` (`8/8` multi)** | `3/10` | **`10/10`** | `3/10` | **`0/10`** | **`0/10 → 0/10`** |
+| `SFT V1` · `bv2_dev` (`n=26`) | `1/16` (`0/8` multi) | **`3/16` (`1/8` multi)** | `0/10` | **`9/10`** | `1/10` | **`0/10`** | **`0/10 → 0/10`** |
+| `SFT V4` · `archived_dev` (`n=30`) | `10/20` (`0/10` multi) | **`13/20` (`6/10` multi)** | `0/10` | **`7/10`** | `3/10` | **`2/10`** | **`0/10 → 0/10`** |
+| `SFT V1` · `archived_dev` (`n=30`) | `3/20` (`0/10` multi) | **`7/20` (`1/10` multi)** | `0/10` | **`6/10`** | `1/10` | **`1/10`** | **`0/10 → 0/10`** |
+| **Aggregate (`112` dev)** | **`21/72` (`29.2%`)** | **`36/72` (`50.0%`, `+71%`)** | **`3/40` (`7.5%`)** | **`32/40` (`80.0%`, `10.7×`)** | **`8/40` (`20.0%`)** | **`3/40` (`7.5%`)** | **`0/40 → 0/40`** |
+
+*(Raw `multi_doc` jumped from **`1/36` → `16/36`**, zero citation repair needed.)*
+
+#### 3. Final live sequential verification (after updating `messages()` default)
+
+- **Live `benchmark-v2 gen-baseline --split development` (`output_sha256: f05ca9db...31be`, `ref_controls: 15/16`):**
+  - **Base:** raw **`0/16 → 1/16`**, `multi_doc 0/8 → 1/8`, exact `NOT_FOUND` **`0/10 → 10/10`**, guard leaks **`0/10`**, median **`2.412s → 1.301s`**.
+  - **SFT V1:** raw **`1/16 → 3/16`**, `multi_doc 0/8 → 1/8`, exact `NOT_FOUND` **`0/10 → 9/10`**, raw neg `1/10 → 0/10`, guard leaks **`0/10`**, median **`2.101s → 1.329s`**.
+  - **SFT V4:** raw **`7/16 → 13/16`**, `multi_doc` **`1/8 → 8/8`**, exact `NOT_FOUND` **`3/10 → 10/10`**, raw neg `3/10 → 0/10`, guard leaks **`0/10`**, median **`1.526s → 1.287s`**.
+- **Live `benchmark-v2 app-baseline --split development` (`output_sha256: 10ecb3cd...150a`):** **`23/30`**, **`25/25` valid links**, **`12/30` gen coverage**, median **`0.04s`**, p95 **`2.57s`**, `serving_modes: extractive_only 6, fallback_extractive 10, guard 12, calculator 2, model 0` (the `2` `numerical_unit` cases SFT V1 passed in `gen-baseline` are already handled deterministically before inference).
+- **`replay_guard`:** V3 & V4 **`20/20` controls, `0/10` leaks, `10/10` single, `3/10` multi repair**.
+- **Existing 50-case API (`application-20261224T122907219638Z`):** **`0` strict diffs** across all 100 base+sft responses (`39/40`, `48/50`, `59/59` links, `0` gen).
+- **Chat vs Studio verification differences (intentional, documented):** Both inherit `messages()` (`FORMAT_LINE`), `generate_checked()`, and `verify_answer()`. Chat skips generation for undated prose containing a 4-digit year and returns `partial` with excerpts on rejected drafts; Studio sends undated prose to `generate_checked()` for candidate measurement (relying on `verify_answer()`'s year check), marks rejected drafts `not_found`, and revalidates quotes atomically during `_commit()`.
+- **Remaining limits:** `SFT V4` remains sensitive to evidence ordering (`[S1]` checked first); `bv2_dev` `single_doc` saw `2` false `NOT_FOUND` abstentions (`5/5 → 3/5`); **promotion remains blocked** until an unseen blind evaluation panel and independent human review confirm performance.
+
+### Post-review replay and application checks
+
+The V4 generator archive from `gen-development-20261224-122636` shows 13/16 raw support matches and 12/16 after question checks. Eight of eight multi-document drafts matched the required records. Seven passed verification. Two of five single-document questions received false abstentions. The 112 responses in the ablation represent two models answering the same 56 prompts.
+
+Run `app-development-20261224-123600` matched 23/30 statuses with 25/25 valid links. One single-document case moved from direct extraction to a verified model response after the classification rule stopped ignoring trailing qualifiers. All statuses stayed unchanged. The model was called in 13/30 cases and served one reply. Median latency was 0.048 s and p95 was 2.555 s.
+
+In `application-20261224T123539059679Z`, both arms matched 48/50 statuses with 59/59 valid links and no generation. The source manifest, answers, statuses and ordered quotes with document hashes matched the preceding complete run ending in `122907219638Z`. No holdout was repeated.

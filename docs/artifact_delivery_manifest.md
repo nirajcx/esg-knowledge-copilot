@@ -40,8 +40,10 @@
 |---|---:|---|---|
 | `esg_sft.zip` | 4,099,543 | `2a74490013aee6b428b219cab43e0d43195f2ae709a695fd0a336d650fe59cf1` | Shared V3/V4 training pack |
 | `esg-sft-v3-20261224-073212.zip` | 4,128,732 | `81c0a4791abaae04c4c2f86d8dc37cf5e83adfb433a01a710bfe5905f6ea3464` | Experimental V3 |
-| `esg-sft-v4-20261224-080415.zip` | 4,134,038 | `6b88e462a85fba0acbb85fdf4e1eea90a49a44711fd416fcf6c6b1574f0aec37` | Experimental V4 |
-| `tenant-run-b-shared-sft.zip` | 16,201,604 | `e8a7f9e411c744fbc24880c3160fc7b765e60ff7732fc5147da391a69170d25d` | Synthetic shared_sft Run B |
+| `esg-sft-v4-20261224-080415.zip` | 4,134,038 | `6b88e462a85fba0acbb85fdf4e1eea90a49a44711fd416fcf6c6b1574f0aec37` | Experimental V4 archive |
+| `esg-sft-v4-20261224-080415/adapter_model.safetensors` | 4,372,840 | `92c0584c86bbb9a1a014548c19829203af8ebf3dabc4510aa3f30e0c9ff09333` | Experimental V4 weights (read-only verified) |
+| `esg-sft-v4-20261224-080415/adapter_config.json` | 979 | `9e55b184d172b9bc93880a92b12806b318d609901de8b157ed0d01af05eef0f4` | Experimental V4 LoRA config |
+| `tenant-run-b-shared-sft.zip` | 16,201,604 | `e8a7f9e411c744fbc24880c3160fc7b765e60ff7732fc5147da391a69170d25d` | Synthetic `shared_sft` Run B |
 | `resume.pt` | 13,210,239 | `a8e030adcbcc8e0cfdcc9d008274fd976f5e3222297ff0d9b08725fe88b1cdd6` | Run B checkpoint, digest only |
 
 The experimental SFT v2 ZIP `esg-sft-v2-20261224-051448.zip` is 4,104,036 bytes. Local SHA-256 is `26a5a0c75fc606435a1bc1d2d5143e8bbfebdf0a6d2ec0983bbf529150f48876`. Adapter SHA-256 is `75b604321727195ae12391f729e51d715a8f1a39869b63cc1c530f3fa345c821`. No v2 optimizer recovery file is available locally.
@@ -49,8 +51,27 @@ The experimental SFT v2 ZIP `esg-sft-v2-20261224-051448.zip` is 4,104,036 bytes.
 ## 4. Evaluation Result Artifacts (Ignored / Outside Git)
 
 - AI-reviewed API run `application-20261224T053437973004Z` and three-arm run `comparison-20261224-053245` have separate private AI review results. [Aggregate scores](evaluation.md#priority-5--ai-assisted-development-review) do not constitute independent grades.
-- 50-case paired development runs under `data/evaluation/` (`closed-20261223T160342990230Z`, `application-20261223T160703651638Z`, `application-20261223T174119769087Z`, `application-20261223T204655845789Z`). Human grades: **pending (`0/100`)**.
-- 18-case shared-generator regression runs stored privately outside Git (`challenge-20261223`, `challenge-20261223-bge`). Human grades: **pending (`0/36`)**.
+- **Developer blinded grading completed:** `104` Priority 4 response cards (50 API pairs + 54 three-arm responses) verified in [evaluation.md#developer-human-review](evaluation.md#developer-human-review). **Independent human grading deferred (`Pending`).**
+- Latest 50-case paired API regression under `data/evaluation/`: `application-20261224T123539059679Z` (`0` answer, status or ordered evidence differences vs `122907219638Z`; `39/40` answered, `48/50` status, `59/59` valid links, `0` generator calls).
+- Historical 50-case runs retained under `data/evaluation/`: `closed-20261223T160342990230Z`, `application-20261223T160703651638Z`, `application-20261223T174119769087Z`, `application-20261223T204655845789Z`, `application-20261224T114048182208Z`, `application-20261224T115155089979Z`, `application-20261224T120756421970Z`, `application-20261224T121127401177Z`.
+- Fresh `benchmark-v2` synthetic bundle (stored outside Git, `0700`/`0600`, `60` cases = `30` dev / `30` sealed holdout, `ai_authored_synthetic`, `human_reviewed: false`): `bundle_sha256: 8c376f6376d8810e01020ee543bd79b752a5cbf83e2eb21b5b5fb3600058b259`.
+
+| `benchmark-v2` Run (outside Git) | Output SHA-256 | Notes |
+|---|---|---|
+| `gen-development-20261224-111829` | `cad6b2b3d6257839deb388a349c468128ec56a6451e965e461ff82da7f2675e6` | Dev generator baseline (no `FORMAT_LINE`) |
+| `gen-development-20261224-122636` | `f05ca9db17f8cc4cd223b98c7bc7cf698815ff816386fdfa95cac7a03e9b31be` | Dev generator with `FORMAT_LINE` (`V4: 13/16`, `8/8` multi) |
+| `app-development-20261224-112117` | `8aa0d007df812fed8c208e6708b717ba57464829c01b5beed341699322651a92` | Dev app initial baseline (`7/30`) |
+| `app-development-20261224-112928` | `2a06950ca87a921da1adf4f606247e5fc391ad04e1641a6429d870aa7ce423d3` | Dev app after multi-doc & verification audit (`13/30`) |
+| `app-development-20261224-121044` | `337900b923ce482cadc92c52574fbe3e579a8d3ce6754895fe558d016abc9206` | Dev app after routing/heading/typed-extractor fixes (`23/30`) |
+| `app-development-20261224-123600` | `0d8234b58e426f08f6e4dd93ff5a05eb8f6d0d06ab8c9cd047d25035d3184123` | Post-review application run, 23/30 statuses, 25/25 links, 13 generator calls and one served model reply |
+| `app-development-20261224-122832` | `10ecb3cd0223f8a49638d4295972ce1e44155ac5386399d1601d7e761aa0150a` | Pre-review dev app with `FORMAT_LINE` & `_ENTITY_MODIFIER` (`23/30`, `p95 2.57s`) |
+| `gen-holdout-20261224-113737` | `f4e6711db28859853ee08ba34b910c421cfd536e1db54728db2a148e0865452d` | **Historical one-shot holdout (NOT rerun)** |
+| `app-holdout-20261224-113944` | `693235a8e7ba5517802b59dac40ddb37d86cfa06975dc4e9c4533ab37aa25e73` | **Historical one-shot holdout (NOT rerun)** |
+| `prompt-ablation-v4-20261224-121443` | `6420c1c560287a7e73fe010cd736a00fd4db8d350e935538693befcb9ed82155` | Dev ablation (`V4`, `bv2_dev`, 5 variants) |
+| `prompt-ablation-bv2_dev-v4-20261224-121853` | `2f0501e33492f93ec2a0969feb8068569d83524eb5b37b8d94060b2e4e735f94` | Dev ablation (`V4`, reversed + cite-only) |
+| `prompt-ablation-bv2_dev-v1-20261224-122037` | `3db719d27a2c2d58b2c484f4ddc92ce22d3f16d14d2ec459fddb5cdcdd49cbd4` | Dev ablation (`V1`, `bv2_dev`) |
+| `prompt-ablation-archived_dev-v4-20261224-122308` | `7266e407875d79f5a51041a68236c185506d2fc03f6fd3d9962fd6c9df5c74b4` | Dev ablation (`V4`, `archived_dev`) |
+| `prompt-ablation-archived_dev-v1-20261224-122430` | `b4fcd2fc2e3d3b348f7eed15d243dbdd5609df7e333bb9609a345dc76253c18f` | Dev ablation (`V1`, `archived_dev`) |
 
 - The post-review API regression and 12-case frozen shared-generator panel are documented in [evaluation.md](evaluation.md). The 36-side two-arm form above is historical. The newer review covers 50 API pairs and 54 three-arm responses.
 

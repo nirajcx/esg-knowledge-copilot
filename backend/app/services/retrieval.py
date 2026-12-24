@@ -129,6 +129,40 @@ def fuse(*rankings):
 _FRAMEWORK_RE = re.compile(
     r"\b(?:GRI|BRSR|CSRD|ESRS|TCFD|ISSB|CDP|SBTi|IPCC|GHG\s+Protocol|ISO\s*\d{4,5})\b", re.I
 )
+_PREDICATE_RE = re.compile(
+    r"\b(?:is|are|was|were|be|been|must|shall|should|may|can|could|will|would|"
+    r"has|have|had|do|does|did|require[sd]?|appl(?:y|ies|ied)|use[sd]?|report(?:s|ed)?|"
+    r"record(?:s|ed)?|dispatch(?:es|ed)?|classif(?:y|ies|ied)|retain(?:s|ed)?|"
+    r"keep(?:s)?|kept|draft(?:s|ed)?|approv(?:e[sd]?)|authori[sz](?:e[sd]?)|"
+    r"follow(?:s|ed)?|cover(?:s|ed)?|includ(?:e[sd]?)|exclud(?:e[sd]?)|"
+    r"mean(?:s)?|equal(?:s|ed)?|logged|track(?:s|ed)?|exceed(?:s|ed)?|"
+    r"trigger(?:s|ed)?|occur(?:s|red)?|carr(?:y|ies|ied)|pass(?:es|ed)?|"
+    r"remain(?:s|ed)?|replac(?:e[sd]?)|weigh(?:s|ed)?|deliver(?:s|ed)?|"
+    r"provid(?:e[sd]?)|set(?:s)?|defin(?:e[sd]?)|list(?:s|ed)?|contain(?:s|ed)?)\b",
+    re.I,
+)
+
+
+def is_bare_heading(text: str) -> bool:
+    """Detect standalone document title/header lines containing no factual statement."""
+    cleaned = " ".join(text.split())
+    if not cleaned or "\n" in text.strip() or ":" in cleaned or "%" in cleaned:
+        return False
+    if re.search(
+        r"\b\d+(?:\.\d+)?\s*(?:kg|tonnes?|litres?|kwh|mwh|days?|years?|hours?)\b", cleaned, re.I
+    ):
+        return False
+    words = cleaned.split()
+    if len(words) < 2 or len(words) > 12:
+        return False
+    if _PREDICATE_RE.search(cleaned):
+        return False
+    alpha = [re.sub(r"^[^A-Za-z]+|[^A-Za-z]+$", "", w) for w in words]
+    alpha = [w for w in alpha if len(w) > 2]
+    if len(alpha) < 2:
+        return False
+    titled = sum(1 for w in alpha if w[0].isupper())
+    return titled / len(alpha) >= 0.6
 
 
 def split_clauses(question: str) -> list[str]:
@@ -185,6 +219,7 @@ def eligible(db, user, question, *, shared=False, tenant=True, prose=False):
             for key, c in items.items()
             if c.row is None
             and c.quote.strip()
+            and not is_bare_heading(c.quote)
             and not unsafe(c.quote)
             and "<|" not in c.quote
             and not TAG.search(c.quote)

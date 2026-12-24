@@ -85,6 +85,8 @@ def resolve(question, previous, context):
         spec.region = COUNTRIES[short.removeprefix("use ")]
     elif short in ("location", "location-based", "market", "market-based"):
         spec.method = short.split("-")[0]
+    elif short in {"water", "waste"} and spec.operation == "activity":
+        spec.factor_code = short.upper()
     elif short in ACTIVITIES or short.removesuffix(" global") in ACTIVITIES:
         activity = ACTIVITIES[short.removesuffix(" global")]
         if activity != spec.factor_code:
