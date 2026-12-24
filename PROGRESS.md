@@ -209,3 +209,15 @@ Pending work includes the automatic three-model comparison runner, human grading
 The full offline suite with PostgreSQL, BGE, MPS and Chrome passed 254 tests in 240.68 seconds. Default tests passed 230 with 24 skipped. Targeted release and evaluation tests passed 15. Ruff passed on 145 files, TypeScript and production build passed, four notebooks passed static checks and Alembic reported 0008 head without drift. Seven local artifact digests matched the delivery manifest.
 
 Remaining work includes structured evaluation labels, independent human grades, generated answer support, unattended scheduling, an approved advisory scan and private delivery. See the [matrix](docs/assignment_compliance_matrix.md).
+
+## 24 December 2026 · SFT v2 preparation
+
+[Internal candidate 027bd65c0ddf1f8e](docs/sft_v2_plan.md) reproduced with 297 training and 46 validation rows. Notebook contract and token budgets passed offline. Independent review, authorized GPU training and comparative grading remain pending. The serving baseline is unchanged.
+
+## 24 December 2026 · SFT v2 export
+
+Verified the [SFT v2 export](TRAINING.md) and stored the private adapter separately from v1. Training and reload are complete. Independent grading and a matched comparison against base and v1 are pending.
+
+## 24 December 2026 · Three-way offline comparison
+
+[54 generations across 18 frozen synthetic cases](docs/evaluation.md#measured-results) completed. Raw accepted drafts on 12 answerable cases were 0 base, 1 v1 and 0 v2. Keep v2 offline. The private blind form awaits human review. Live RAG accuracy was not remeasured.

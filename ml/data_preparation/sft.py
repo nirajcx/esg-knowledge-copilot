@@ -145,7 +145,7 @@ def format_examples(rows, factors):
         )
 
 
-def verify(pairs, held):
+def verify(pairs, held, *, allow_near_match=False):
     reserved = [set(question_key(r["question"]).split()) for r in held]
     keys = set()
     locations = {}
@@ -169,6 +169,10 @@ def verify(pairs, held):
                 if spans.setdefault(window, p["split"]) != p["split"]:
                     raise ValueError("Shared evidence text")
         tags = p["citations"]
+        if allow_near_match and p["task"] == "near_match":
+            if not p["sources"] or tags or p["answer"] != "NOT_FOUND":
+                raise ValueError("Invalid near-match target")
+            continue
         if re.findall(r"\[S\d+\]", p["answer"]) != tags or (p["sources"] and not tags):
             raise ValueError("Invalid citation labels")
         if tags:

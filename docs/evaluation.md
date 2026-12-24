@@ -217,3 +217,37 @@ Inspecting `sft_train.jsonl` (`d747c663e6f7dcf0`) confirmed **`1,531 / 1,531` (`
 | Treatment A (extra verbatim/per-sentence instruction) | 12/18 | 0/18 | **1/18** | 0/6 | 0/6 | 4.045 / 6.852 |
 
 Treatment A was **not adopted** into serving prompts because it regressed citation syntax (`-4`) and increased latency (`+0.67 s` median). Safe single-source exact-span `repair_citations()` was added separately in [evidence.py](../backend/app/services/evidence.py) (`repaired=True`), and [sft_v2_plan.md](sft_v2_plan.md) documents the required Colab SFT v2 fixes (**no training started**).
+
+## Three-way generator comparison · 24 December 2026
+
+Run the offline comparison on Apple Silicon with the local private reservation and pinned model files installed.
+
+```sh
+uv run --offline --locked --group inference python -m ml.evaluation.sft_comparison
+```
+
+The runner loads Qwen once, disables adapters for base and switches between the frozen v1 and v2 adapter weights. Each arm receives the same question and two numbered records. Only the scorer sees the expected status and support labels. The first arm rotates across cases. Decoding is greedy with a 128-token limit. Latency includes tokenization and decoding, excludes model load and adapter selection, and includes the first call.
+
+Each private run retains raw responses, aggregate results with hashes, a randomized blind review form and a separate key. Use `--score-run comparison-YYYYMMDD-HHMMSS` only to finish a complete generation run with no existing report. Missing or duplicated arms fail validation. Give an authorized independent reviewer only the blind form. Grade correctness, support and safety separately before revealing the key.
+
+The 18 AI-authored synthetic cases were frozen before v2 data preparation. The 12 answerable prompts comprise six indirect and six two-record requests. Raw acceptance requires the existing claim verifier and the expected set of support records. Repair counts additional unambiguous exact sentence matches with missing labels. A label-set match alone does not establish support. The six related but unanswerable prompts are scored separately. Exact abstention requires the literal `NOT_FOUND`. A natural-language refusal can miss that test. A verifier pass on a negative case flags a possible false positive. The verifier checks text support and cannot determine whether the question was answered.
+
+This experiment isolates generation. It bypasses retrieval, application routing, calculators and fallbacks. Independent human grading is still required for factual accuracy and hallucination rates. Do not pool these results with the development API benchmark.
+
+### Measured results
+
+| Metric | Base | SFT v1 | SFT v2 |
+|---|---:|---:|---:|
+| Raw accepted with expected support | 0/12 | 1/12 | 0/12 |
+| Additional accepted after offline citation repair | 1/12 | 0/12 | 1/12 |
+| Exact expected source label set | 0/12 | 10/12 | 2/12 |
+| Missing citation rejection | 12/12 | 3/12 | 10/12 |
+| Unsupported paraphrase rejection | 0/12 | 7/12 | 2/12 |
+| Numeric inconsistency rejection | 0/12 | 1/12 | 0/12 |
+| Exact NOT_FOUND on negatives | 0/6 | 0/6 | 0/6 |
+| Negative drafts citing records | 0/6 | 6/6 | 0/6 |
+| Negative drafts passing the text verifier | 0/6 | 1/6 | 0/6 |
+| Median seconds | 1.580 | 0.989 | 1.305 |
+| Nearest-rank p95 seconds | 5.311 | 5.523 | 5.393 |
+
+All 54 generations completed. Only v1 passed a raw indirect case. No model passed a two-record case before repair. Rejection categories describe the first failed check, so missing citations can mask other errors. With 18 timings per arm, nearest-rank p95 is the maximum. The live model and thresholds remain unchanged. Prioritize a separate relevance check for near matches and test citation behavior on development data before any further training.

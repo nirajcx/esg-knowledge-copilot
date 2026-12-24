@@ -106,3 +106,18 @@ For each incident record the date, symptom, root cause, change, synthetic counte
 - **Successful local grading could block publication.** The graded summary dropped the runner completion flag. Preserve the flag and test the resulting publish gate against the active baseline.
 - **Expired workers could overwrite a retry.** Validate the attempt number, state and lease before every progress, failure and completion update. Keep cancelled jobs as historical records and allow a replacement.
 - **Incorrect citations could be silently reassigned in experimental repair.** Reject existing mismatched tags and incomplete sentence matches. The helper remains outside live serving.
+
+## 24 December 2026 · SFT v2
+
+- **How can a model learn when to abstain?** Pair the same records with an answerable question and a related question whose requested detail is absent. Check the negative labels independently before training.
+- **How do we prevent misleading validation results?** Reject shared locations and evidence windows, screen similar questions before sampling, and report cross-document and near-match losses separately. [Preparation checks](docs/sft_v2_plan.md) establish data integrity only.
+
+## 24 December 2026 · SFT v2 export
+
+**Why keep v2 offline despite lower loss?** On six diagnostic prompts, the model still inverted a unit and treated a missing supplier response as zero. The two citation matches involved empty sets. Track citations on evidence-bearing cases separately and check missing-data handling before promotion.
+
+## 24 December 2026 · Three-way evaluation
+
+- **Can correct source IDs establish grounding?** V1 matched 10/12 expected label sets but only one raw draft passed all checks. Verify each claim and required evidence separately.
+- **Can copying evidence answer an unsupported question?** One v1 negative draft passed the text verifier. Check whether the evidence actually supplies the requested detail. Count exact abstentions separately from natural-language refusals.
+- **Should v2 replace v1?** Keep v2 experimental. It matched two expected label sets and passed zero raw answerable cases. One additional case passed offline citation repair.

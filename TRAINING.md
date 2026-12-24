@@ -150,3 +150,9 @@ A synthetic end-to-end trial used **12 fictional *Nova Plant* TXT sources** (one
 | Final `adapter_config.json` | 978 | `a9b1c0f1a6a80b5197c1b836d11e1097b2f872a24869c023f8a2d9423ebb49ad` |
 
 This proves end-to-end synthetic training, intermediate Studio registration, fresh runtime restart recovery and final candidate registration. It does **not** establish domain accuracy, production tenant quality or live LoRA serving. All downloaded weights and checkpoints stay outside Git.
+
+## Stage B v2 candidate · 24 December 2026
+
+Follow the [private v2 preparation and review procedure](docs/sft_v2_plan.md). The original Notebook 03 remains pinned to v1. The downloaded Colab Tesla T4 run `esg-sft-v2-20261224-051448` completed 38 updates in 92.7 seconds. Peak session allocation was 2.86 GiB. The private export is stored under `data/artifacts/sft/`. Local ZIP SHA-256 is `26a5a0c75fc606435a1bc1d2d5143e8bbfebdf0a6d2ec0983bbf529150f48876`. Comparison with the separately printed export digest is pending.
+
+The archive passed CRC, adapter hash, dataset and parent checks. All 1,089,536 adapter values were finite. The Colab report records validation loss of 0.569928 before adaptation and 0.468759 after adaptation and reload. The six paired diagnostics show unchanged exact matches (0/6) and citation set matches (2/6). Empty citation sets count as matches. Keep the candidate offline pending independent evaluation. The separate recovery checkpoint is optional for inference and is absent from this ZIP.

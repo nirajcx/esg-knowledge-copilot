@@ -515,3 +515,17 @@ The grading summary dropped the execution flag required by the new publication c
 The offline citation repair experiment could silently replace an incorrect existing source number or accept a sentence fragment without a qualifier. It now requires an unambiguous complete sentence and rejects conflicting tags. No live generation policy changed.
 
 **Verification.** Full offline suite including Chrome passed 254 in 240.68 seconds. The default suite passed 230 with 24 skipped. Targeted evaluation and release checks passed 15. The retention dry run removed nothing. Human support judgments and live dependency advisory checks remain outstanding.
+
+## 24 December 2026 · SFT v2 preparation
+
+V1's trailing citations were a poor match for claim-level verification. The [v2 builder](../ml/data_preparation/sft_v2.py) cites each extracted sentence and alternates evidence order for paired questions. Workbook examples now occupy 60 of 297 training rows. A smaller dataset may reduce workbook coverage, so the next evaluation must include those regressions.
+
+During preparation one proposed document pair came from a single file. Removing it kept all 49 pairs genuinely cross-file. A literal unit check rejected correct singular labels, so the builder reconstructs the expected answer with the existing factor formatter. Two validation templates initially matched sampled training questions at the similarity threshold. Filtering the training pool before sampling resolved both. The default test suite passed 236 tests with 24 skips. See the [audit and limits](sft_v2_plan.md) for measured preparation results. No hosted run or adapter change occurred.
+
+## 24 December 2026 · SFT v2 export
+
+Verified the downloaded Colab report and adapter against the pinned pack and its Stage A lineage. Validation loss decreased from 0.569928 to 0.468759 and reproduced after reload. Six paired diagnostics stayed at 0 exact and 2 matching citation sets. Both citation matches were empty sets. The model still inverted a factor unit and suggested zero for a missing supplier response. Keep the live baseline unchanged. Evaluate unit direction, cited factual claims and abstention separately.
+
+## 24 December 2026 · Generator comparison
+
+The offline runner rotates three arms over identical evidence. A synthetic regression test exposed a mismatch between zero-based verifier indices and one-based gold labels. Converted indices before scoring both raw and repaired outputs. The final run covered 54 generations. [Measured results](evaluation.md#measured-results) show lower v2 training validation loss did not translate into better raw acceptance than v1. Missing citations blocked 10/12 v2 answers. V1 cited sources in every negative case and one passed text verification. Keep live defaults unchanged and grade the private randomized responses before attributing hallucinations.
