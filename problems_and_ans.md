@@ -121,3 +121,12 @@ For each incident record the date, symptom, root cause, change, synthetic counte
 - **Can correct source IDs establish grounding?** V1 matched 10/12 expected label sets but only one raw draft passed all checks. Verify each claim and required evidence separately.
 - **Can copying evidence answer an unsupported question?** One v1 negative draft passed the text verifier. Check whether the evidence actually supplies the requested detail. Count exact abstentions separately from natural-language refusals.
 - **Should v2 replace v1?** Keep v2 experimental. It matched two expected label sets and passed zero raw answerable cases. One additional case passed offline citation repair.
+
+## 24 December 2026 · Missing requested details
+
+**Can a real quote still be an incomplete answer?** Yes. A weekly schedule does not establish a year. Check explicit constraints against the actual cited claim before returning an answer. The new checks caught synthetic mismatches but missed the earlier v1 false positive and rejected one valid reference control. Do not infer an accuracy gain.
+
+## 24 December 2026 · Roles and linked measurements
+
+- **Why was a cited answer accepted for the wrong role?** The question and the claim referred to the same subject, but the evidence described a different action. Check the actor, action and object together. Reject negated actions and agentless approvals when an actor is requested.
+- **Why was a valid two-record answer rejected?** Literal token overlap missed related verbs and measurement nouns. Normalize these terms only for relevance checks, then require support from the original cited text. Keep reference controls separate from generated answers.

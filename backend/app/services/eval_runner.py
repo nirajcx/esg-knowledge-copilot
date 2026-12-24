@@ -29,8 +29,8 @@ from backend.app.db.models import (
     TrainingRun,
 )
 from backend.app.services import adapter_store, retrieval
+from backend.app.services.answer_checks import verify_answer
 from backend.app.services.auto_eval import MAX_EVAL_ATTEMPTS, _code_version, _eval_set_digest
-from backend.app.services.evidence import verify_grounded_draft
 from backend.app.services.releases import lineage_status
 from ml.evaluation.review import packet
 from ml.inference.adapters import AdapterKey
@@ -112,7 +112,7 @@ def _measure(manager, key, root, question, matches):
     )
     status, answer, selected = checked.status, checked.answer, []
     if status == "candidate":
-        draft = verify_grounded_draft(answer, [m.quote for m in matches])
+        draft = verify_answer(question, answer, [m.quote for m in matches])
         if draft.accepted:
             status, answer = "answered", draft.answer
             selected = [matches[i] for i in draft.citation_indices]

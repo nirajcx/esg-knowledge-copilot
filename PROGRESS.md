@@ -221,3 +221,11 @@ Verified the [SFT v2 export](TRAINING.md) and stored the private adapter separat
 ## 24 December 2026 · Three-way offline comparison
 
 [54 generations across 18 frozen synthetic cases](docs/evaluation.md#measured-results) completed. Raw accepted drafts on 12 answerable cases were 0 base, 1 v1 and 0 v2. Keep v2 offline. The private blind form awaits human review. Live RAG accuracy was not remeasured.
+
+## 24 December 2026 · Grounding work in progress
+
+Added question-aware model draft checks to chat and Studio. [Replay and limitations](docs/engineering-log.md) document the remaining false positive and reference rejection. No adapter change or new training. Human review and end-to-end remeasurement remain open.
+
+## 24 December 2026 · Priority 4 regression checks complete
+
+The role mismatch and linked measurement rejection are resolved on the development pack. The fresh three-way run blocked the known false positive and accepted 12/12 supplied reference controls. The paired API benchmark reproduced 39/40 complete answerable cases with no generator calls. See [evaluation](docs/evaluation.md) and [engineering log](docs/engineering-log.md). Independent evaluation and human grades remain pending. Keep the live adapter unchanged.

@@ -529,3 +529,23 @@ Verified the downloaded Colab report and adapter against the pinned pack and its
 ## 24 December 2026 · Generator comparison
 
 The offline runner rotates three arms over identical evidence. A synthetic regression test exposed a mismatch between zero-based verifier indices and one-based gold labels. Converted indices before scoring both raw and repaired outputs. The final run covered 54 generations. [Measured results](evaluation.md#measured-results) show lower v2 training validation loss did not translate into better raw acceptance than v1. Missing citations blocked 10/12 v2 answers. V1 cited sources in every negative case and one passed text verification. Keep live defaults unchanged and grade the private randomized responses before attributing hallucinations.
+
+## 24 December 2026 · Question-aware draft checks
+
+The previous verifier could accept a quoted sentence without the requested information. Added shared checks in chat and automated Studio evaluation. A PostgreSQL test confirms that a weekly inspection rule remains an excerpt when the question asks for a year. The first test wording stopped at retrieval, so the revised fixture preserves the source wording to exercise the model branch.
+
+Replayed the 54 private synthetic drafts with identical evidence and no new generation. Acceptance was unchanged. The v1 near-match false positive persisted. A separate positive control assembled cited sentences from the annotated support records and passed 11/12. One paraphrased question lacked lexical overlap. Treat this as a conservative development check with a known false rejection. Further work needs independent semantic review. The 39/40 development API result predates this change.
+
+## 24 December 2026 · Priority 4 regression fixes
+
+**Problem.** A verbatim citation established document preparation but did not establish approval. The previous question check focused on subject overlap, so it accepted a different responsibility. In a separate two-source control, different forms of a measurement term left no shared topical token and a valid answer was rejected.
+
+**Change.** Chat and automated Studio evaluation now check recognized role questions against the action and object in the cited claim. Negation, permission without completion and missing actors can block a draft. Related verb forms and measurement nouns share a topic only for relevance checks. The underlying exact claim and citation checks remain in place. Added regression tests for active and passive voice, unrelated actions, missing actors, and linked records. The PostgreSQL chat test confirms that an unsupported role falls back to a partial excerpt.
+
+**Verification.** Replayed the old outputs and generated 54 new drafts on the same frozen synthetic evidence. V1's raw text verifier still passed one of six negative drafts. The revised question check passed none and preserved the one supported v1 answer. All 12 supplied positive controls passed, up from 11. The separate API rerun reproduced 39/40 complete answerable cases and 48/50 status matches with zero generator calls. Default suite passed 274 tests with 24 skipped. Targeted PostgreSQL runs passed 20 with two skipped. Ruff lint and formatting passed.
+
+**Limits.** The two failures are now development examples. These measured changes establish a verifier fix only. All model outputs matched the previous run. See [rerun results](evaluation.md#priority-4-verification-rerun--24-december-2026) for denominators and remaining review requirements.
+
+### Priority 4 pre-commit review
+
+A passive deadline could be mistaken for an approving person. An approval of a different budget could also pass on the shared noun alone. Reject common deadline expressions after “by” and require coverage of the requested object terms. Added three synthetic regression cases. Re-scoring the saved 54 drafts reproduced the latest aggregate results, with 12/12 reference controls accepted. The default suite passed 277 tests with 24 skips. Targeted PostgreSQL checks passed 20 with two skips. English role matching remains heuristic.

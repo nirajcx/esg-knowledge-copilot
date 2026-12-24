@@ -95,3 +95,17 @@ Add `?stream=true` when sending a message for verified server-sent events. The c
 - DELETE `/api/conversations/{id}` permanently removes the thread, turns and feedback. Audit events retain identifiers and actions without conversation text.
 
 Follow-ups use only the immediately preceding accessible turn and the current authorized library. Supported English forms include changing an activity, facility, single month, year, region, grid method or a Scope 1/2/3 topic. For example, "What about MILL-B in July?" changes both the facility and month while retaining the prior year. "Same for MILL-B, same month?" keeps the period. A new facility must match an accessible code or name exactly, ignoring case. A manual amount is never transferred to a different activity. Switching scope or starting another thread clears context. For ambiguous requests, provide the full question. There is no open-ended reasoning over a long transcript. If permissions change, an inaccessible turn is omitted from history and cannot be reused or rated. Thread metadata and original sequence numbers can still show that turns existed.
+
+## Model draft checks
+
+Chat and the automated Studio runner use the same question-aware check after the existing claim verifier. Each claim must be a complete normalized source sentence with one unambiguous citation. Checks use only the cited sentences for explicit scopes, quoted phrases, activity terms, years, percentages and counts. Duration questions require a quantity next to the matching time unit. Multi-part prompts and multi-claim drafts also use lexical overlap. Chat falls back to permission-checked excerpts on failure. Studio records an unverified draft as not found. The offline generator benchmark retains its original raw verifier for reproducibility.
+
+These English heuristics can reject valid synonyms or accept a sentence with the right topic and the wrong meaning. They cannot establish semantic relevance. No automatic citation repair is enabled in serving.
+
+### Role and measurement checks
+
+For recognized English questions about who performed an action, a cited sentence must also contain the requested action. Drafting, reviewing and approving a document are distinct responsibilities. The check looks for an actor, filters negated actions and checks the object of the verb. An agentless passive such as “The budget was approved” cannot identify the approver.
+
+For topic alignment only, related verb forms and measurement terms can connect a question to multiple records. For example, a technician may weigh a sample while a different team logs its weight. The source verifier still checks the original sentence, numbers, conditions and citation index. The check does not rewrite generated claims or add citations.
+
+This is a bounded English rule set. Complex clauses, implicit subjects, unsupported verbs and synonyms can still cause errors. Any rejected candidate follows the existing fallback and source permission checks.

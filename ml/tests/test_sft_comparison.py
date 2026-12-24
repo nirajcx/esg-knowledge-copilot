@@ -48,3 +48,19 @@ def test_complete_pairs_required():
     for broken in (rows[:-1], rows + rows[:1]):
         with pytest.raises(ValueError, match="Duplicate"):
             summarize([ROW], broken)
+
+
+def test_guard_results_are_separate_from_raw_verifier_and_reference_controls():
+    from ml.evaluation.sft_comparison import reference_controls
+
+    negative = ROW | dict(
+        question="Who approved the lease?",
+        expected_status="not_found",
+        evidence=["The buyer drafted the lease."],
+        support=[],
+    )
+    metrics = score(negative, negative["evidence"][0] + " [S1]")
+    assert metrics["negative_verifier_accept"] and not metrics["negative_guard_accept"]
+    assert reference_controls([ROW, negative]) == {"total": 1, "accepted": 1}
+    positive = score(ROW, ROW["evidence"][1] + " [S2]")
+    assert positive["raw_supported"] and positive["guarded_supported"]

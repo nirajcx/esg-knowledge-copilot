@@ -4,6 +4,8 @@ import re
 
 from ml.inference.retrieval import terms
 
+ACTIVITY_ANCHORS = frozenset({"grid", "electricity", "diesel", "petrol", "lpg", "water", "waste"})
+
 POLICY = re.compile(
     r"\b(?:polic(?:y|ies)|rules?|guidance|guidelines?|evidence|documentation|supporting records?|"
     r"requirements?|required|criteria|hierarchy|priority|precedence|approval|"
@@ -50,9 +52,7 @@ def policy_terms(question):
         "applicable",
     }
     topics = [word for word in tokens if word not in generic]
-    anchors = set(topics).intersection(
-        {"grid", "electricity", "diesel", "petrol", "lpg", "water", "waste"}
-    )
+    anchors = set(topics).intersection(ACTIVITY_ANCHORS)
     # Keep the original wording if stripping boilerplate leaves only a broad activity.
     if topics == tokens or not set(topics) - anchors:
         return question, anchors

@@ -403,6 +403,12 @@ def test_grounded_model_rejects_rewording_and_rechecks_permissions(platform, mon
     assert response["status"] == "partial" and "may occur" not in response["answer"]
     monkeypatch.setitem(client.app.state._state, "generate", lambda _: content + " [S1]")
     assert ask(q)["mode"] == "model"
+    missing = ask({"question": "In which year must compressor inspections occur?"})
+    assert missing["status"] == "partial"
+    assert missing["fallback_reason"] == "missing_requested_detail"
+    wrong_role = ask({"question": "Who approved compressor inspections?"})
+    assert wrong_role["status"] == "partial"
+    assert wrong_role["fallback_reason"] == "missing_requested_role"
 
     def revoke(_):
         with owner.begin() as conn:

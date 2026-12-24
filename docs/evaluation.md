@@ -251,3 +251,20 @@ This experiment isolates generation. It bypasses retrieval, application routing,
 | Nearest-rank p95 seconds | 5.311 | 5.523 | 5.393 |
 
 All 54 generations completed. Only v1 passed a raw indirect case. No model passed a two-record case before repair. Rejection categories describe the first failed check, so missing citations can mask other errors. With 18 timings per arm, nearest-rank p95 is the maximum. The live model and thresholds remain unchanged. Prioritize a separate relevance check for near matches and test citation behavior on development data before any further training.
+
+## Priority 4 verification rerun · 24 December 2026
+
+The 18 synthetic cases now serve as development regression tests because two failures informed the verifier changes. The existing three-way command reports both the original text verifier and the question-aware check used by chat and Studio. Run ending in `053245` generated 54 responses. All 54 matched the earlier responses by case and arm. No adapter, decoding or prompt change was involved.
+
+| Metric | Base | SFT v1 | SFT v2 |
+|---|---:|---:|---:|
+| Answerable drafts passing text and gold support checks | 0/12 | 1/12 | 0/12 |
+| Answerable drafts also passing question checks | 0/12 | 1/12 | 0/12 |
+| Negative drafts passing text checks | 0/6 | 1/6 | 0/6 |
+| Negative drafts also passing question checks | 0/6 | 0/6 | 0/6 |
+| Literal NOT_FOUND on negatives | 0/6 | 0/6 | 0/6 |
+| Median generation time in seconds | 1.647 | 1.019 | 1.383 |
+
+A separate positive control constructs a cited draft using only the annotated supporting records for each answerable question. The previous guard passed 11/12 and the revised guard passed 12/12. These are supplied reference sentences. They are excluded from generator scores and never enter model prompts. Blocking an unsupported answer does not mean that the model learned to abstain.
+
+The fresh 50-case API run ending in `053437973004Z` used the same source manifest as the preceding run. Both base and v1 matched the previous answer text and status on all 50 cases. Each had 39/40 answerable cases marked answered, 48/50 matching statuses, 40/40 cited replies with valid links and zero generator calls. One answer was partial and one expected missing-evidence response was refused. The report reused the compatible prior closed-book run ending in `160342990230Z`. The API run checks routing and citations. Generator coverage comes from the separate synthetic exercise. Independent human grading remains open.

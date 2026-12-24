@@ -13,9 +13,9 @@ from sqlalchemy import select
 from backend.app.api.auth import DB, User, audit
 from backend.app.api.search import Question
 from backend.app.db.models import SourceFile
+from backend.app.services.answer_checks import verify_answer
 from backend.app.services.calculations import Calculation, CannotAnswer, Result, TableRow, calculate
 from backend.app.services.estimates import estimate_request, join_estimate, missing_evidence
-from backend.app.services.evidence import verify_grounded_draft
 from backend.app.services.facts import ConflictingFacts, direct_fact
 from backend.app.services.policy_answers import compliance_summary, historical_rule, policy_answer
 from backend.app.services.questions import numeric_intent, parse_calculation
@@ -407,7 +407,7 @@ def grounded(body, request, db, user):
             if result.status in ("not_found", "needs_clarification"):
                 return stop(result.status, result.answer)
             if result.status == "candidate":
-                verified = verify_grounded_draft(result.answer, [m.quote for m in matches])
+                verified = verify_answer(q, result.answer, [m.quote for m in matches])
                 if verified.accepted:
                     selected = [matches[i] for i in verified.citation_indices]
                     return checked(

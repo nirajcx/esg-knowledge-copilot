@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from time import perf_counter
 
+from backend.app.services.answer_checks import verify_answer
 from backend.app.services.evidence import TAG, repair_citations, verify_grounded_draft
 from ml.data_preparation.sft_v2 import RESERVATIONS
 from ml.inference.assets import ADAPTER_FILES, MODEL_FILES, SFT, file_digest, verify
@@ -76,12 +77,14 @@ def score(row, answer):
     sources = row["evidence"]
     labels = {int(t[1:]) for t in TAG.findall(answer)}
     raw = verify_grounded_draft(answer, sources)
+    guarded = verify_answer(row["question"], answer, sources)
     abstained = answer.strip() == "NOT_FOUND"
     if row["expected_status"] == "not_found":
         return dict(
             exact_abstention=abstained,
             negative_cited=bool(labels),
             negative_verifier_accept=raw.accepted,
+            negative_guard_accept=guarded.accepted,
         )
     if not expected or row["expected_status"] != "answered":
         raise ValueError("Invalid gold support")
@@ -98,10 +101,25 @@ def score(row, answer):
     )
     return dict(
         raw_supported=accepted,
+        guarded_supported=accepted and guarded.accepted,
         repair_only=recovery,
         expected_labels=labels == expected,
         false_abstention=abstained,
     )
+
+
+def reference_controls(rows):
+    """Test the guard on cited gold records, separately from model generations."""
+    counts = Counter()
+    for row in rows:
+        if row["expected_status"] != "answered":
+            continue
+        evidence = row["evidence"]
+        reference = "\n".join(f"{evidence[i - 1]} [S{i}]" for i in row["support"])
+        draft = verify_answer(row["question"], reference, evidence)
+        counts["total"] += 1
+        counts["accepted"] += int(draft.accepted)
+    return dict(counts)
 
 
 def summarize(rows, outputs):
@@ -146,6 +164,7 @@ def report(out):
     summary = summarize(rows, outputs)
     record = dict(
         results=summary,
+        reference_controls=reference_controls(rows),
         cases_sha256=RESERVATIONS[-1],
         output_sha256=file_digest(path),
         weights=[
@@ -169,6 +188,7 @@ def report(out):
         with (out / (name + ".json")).open("x") as f:
             json.dump(data, f, indent=2)
     print(json.dumps(summary, indent=2))
+    print("Reference controls", record["reference_controls"])
 
 
 if __name__ == "__main__":
