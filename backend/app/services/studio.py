@@ -34,6 +34,13 @@ def event(user, action):
     return dict(actor=str(user.id), action=action, time=datetime.now(UTC).isoformat())
 
 
+def locked_keys(studio):
+    return reserved_keys() | {
+        question_key(item if isinstance(item, str) else item["question"])
+        for item in studio.reserved
+    }
+
+
 def reserved_keys():
     from ml.evaluation.paired import cases
 
@@ -166,7 +173,7 @@ def generate(db, file, existing):
 
 
 def verify(db, studio, rows):
-    reserved = reserved_keys() | set(studio.reserved)
+    reserved = locked_keys(studio)
     for row in rows:
         validate(row, reserved)
         file = source(db, studio, row["file_id"])

@@ -130,3 +130,9 @@ For each incident record the date, symptom, root cause, change, synthetic counte
 
 - **Why was a cited answer accepted for the wrong role?** The question and the claim referred to the same subject, but the evidence described a different action. Check the actor, action and object together. Reject negated actions and agentless approvals when an actor is requested.
 - **Why was a valid two-record answer rejected?** Literal token overlap missed related verbs and measurement nouns. Normalize these terms only for relevance checks, then require support from the original cited text. Keep reference controls separate from generated answers.
+
+## Priority 7 — Why correct refusals could fail and an untested model could pass
+
+Studio used normalized overlap keys as prompts and assigned every case an answered target. A successful guard or retrieval fallback could dominate the result even when no useful generated answer passed. The [labeled workflow](docs/training_studio.md#labeled-reservations) preserves questions, binds optional answer and evidence labels to the digest, separates draft rejection from returned leakage, and requires a graded generated answer plus a negative case. Completed local comparisons take precedence over manual imports for the same baseline.
+
+The [fresh comparison](docs/evaluation.md#priority-7--labeled-studio-checks-and-fresh-generator-comparison) exposed a second issue. Even with both records supplied, no model passed a two-record case. No negative draft returned the literal abstention token. Retain the verifier. Investigate multi-record citation formatting and abstention on separate development examples before seeking independent approval.

@@ -183,7 +183,7 @@ class Studio(Base):
     dataset_id: Mapped[UUID] = mapped_column(primary_key=True)
     tenant_id: Mapped[UUID]
     owner_id: Mapped[UUID]
-    reserved: Mapped[list[str]] = mapped_column(JSONB)
+    reserved: Mapped[list[str | dict]] = mapped_column(JSONB)
     examples: Mapped[list[dict]] = mapped_column(JSONB, default=list)
     revision: Mapped[int] = mapped_column(default=1)
 

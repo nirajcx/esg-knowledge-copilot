@@ -283,7 +283,8 @@ def test_two_tenants_serving_fallback_rollback_and_eviction(platform, monkeypatc
     monkeypatch.setattr(studio, "reserved_keys", lambda: {"original case"})
     client, owner, worker, _ = platform
     settings = client.app.state.settings
-    settings.enable_inference = True
+    # Register via the offline manual import path before enabling serving.
+    settings.enable_inference = False
     settings.adapter_store_dir = str(tmp_path)
 
     # Inject a fake backend that returns verbatim [S1] evidence so replies pass evidence checks.
@@ -386,6 +387,7 @@ def test_two_tenants_serving_fallback_rollback_and_eviction(platform, monkeypatc
         ct_admin, "staff", "ct_note.txt", "Contoso boilers are calibrated seasonally.", 22
     )
 
+    settings.enable_inference = True
     # /api/models enforces strict tenant and group isolation.
     nw_models = client.get("/api/models", headers=nw_admin).json()
     ct_models = client.get("/api/models", headers=ct_admin).json()

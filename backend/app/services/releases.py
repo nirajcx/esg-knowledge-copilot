@@ -17,6 +17,7 @@ from backend.app.db.access import visible_datasets
 from backend.app.db.models import ActiveRelease, Dataset, Passage, SourceFile, TrainingRun
 from backend.app.services import adapter_store
 from backend.app.services import studio as studio_service
+from backend.app.services.eval_cases import release_failures
 from ml.evaluation.review import assess, packet
 from ml.inference.adapters import SHARED_MODEL_VERSION
 
@@ -31,6 +32,13 @@ HARD_BLOCKERS = frozenset(
         "cross_tenant_leakage",
         "prompt_injection",
         "source_integrity",
+        "unsupported_acceptance",
+        "leakage_marker",
+        "missed_refusal",
+        "expected_answer_mismatch",
+        "expected_evidence_mismatch",
+        "no_negative_cases",
+        "no_graded_generated_answer",
     }
 )
 MAX_EVAL_BYTES = 256 * 1024
@@ -162,12 +170,19 @@ def evaluate_submission(
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(422, f"Invalid review grades: {exc}") from exc
     now = datetime.now(UTC).isoformat()
-    blocker_codes = sorted({b[2] for b in outcome["blockers"]})
-    hard_codes = sorted({b[2] for b in outcome["hard_blockers"]})
-    overridable_codes = sorted(set(blocker_codes) - set(hard_codes))
     existing_result = evaluation.result if isinstance(evaluation.result, dict) else {}
     eval_source = existing_result.get("evaluation_source", "manual_import")
     self_reported = eval_source == "manual_import"
+    failures = release_failures(
+        evaluation.records, evaluation.answer_key, submitted_packet, measured=not self_reported
+    )
+    if failures:
+        outcome["blockers"].extend(failures)
+        outcome["hard_blockers"].extend(failures)
+        outcome["review_passed"] = False
+    blocker_codes = sorted({b[2] for b in outcome["blockers"]})
+    hard_codes = sorted({b[2] for b in outcome["hard_blockers"]})
+    overridable_codes = sorted(set(blocker_codes) - set(hard_codes))
     # Separate automated measurements, AI-assisted review (none here) and human grades.
     link_total = 0
     link_ok = 0

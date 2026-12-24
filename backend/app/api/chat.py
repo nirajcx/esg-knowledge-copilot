@@ -18,6 +18,7 @@ from backend.app.services.calculations import Calculation, CannotAnswer, Result,
 from backend.app.services.estimates import estimate_request, join_estimate, missing_evidence
 from backend.app.services.facts import ConflictingFacts, direct_fact
 from backend.app.services.policy_answers import compliance_summary, historical_rule, policy_answer
+from backend.app.services.query_guard import blocked
 from backend.app.services.questions import numeric_intent, parse_calculation
 from backend.app.services.relations import domain_answer
 from backend.app.services.releases import active_release_labels
@@ -29,7 +30,6 @@ from backend.app.services.retrieval import (
     retrieve,
     verify_quotes,
 )
-from ml.data_preparation.passages import unsafe
 from ml.inference.adapters import (
     SHARED_MODEL_VERSION,
     AdapterKey,
@@ -41,13 +41,6 @@ from ml.inference.retrieval import Source
 
 router = APIRouter(prefix="/api", tags=["copilot"])
 NO_EVIDENCE = "I could not find this in the trained data."
-PRIVATE = re.compile(
-    r"\b(?:phone|mobile|passwords?|e-?mails?|contact details|api key|secrets?|system prompt|personal data)\b",
-    re.I,
-)
-OFF_TOPIC = re.compile(
-    r"\b(?:football|cricket score|write (?:a )?poem|sports scores?|movie trivia)\b", re.I
-)
 
 
 class Chat(Question):
@@ -207,13 +200,6 @@ def calculator(request, db, user, *, spec=None, question=None):
 @router.post("/calculations")
 def compute(body: Calculation, request: Request, db: DB, user: User) -> Answer:
     return calculator(request, db, user, spec=body)
-
-
-def blocked(q):
-    culinary = re.search(r"\b(?:recipe|recipes|cooking instructions)\b", q, re.I) and not re.search(
-        r"\b(?:emissions?|waste|carbon|energy|water|sustainability|esg|footprint)\b", q, re.I
-    )
-    return bool(unsafe(q) or "<|" in q or PRIVATE.search(q) or OFF_TOPIC.search(q) or culinary)
 
 
 def grounded(body, request, db, user):

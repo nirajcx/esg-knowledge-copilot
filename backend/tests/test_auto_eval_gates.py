@@ -148,7 +148,23 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
     client.post(
         url + "/reserve",
         headers=admin,
-        json={"questions": ["Who reviews annual emission reports?"]},
+        json={
+            "questions": [
+                {
+                    "question": "Who reviews annual emission reports?",
+                    "category": "customer_data",
+                    "expected_status": "answered",
+                    "expected_answer": "Annual emission reports are reviewed by Finance.",
+                    "expected_evidence": "by Finance",
+                },
+                {
+                    "question": "What is the cricket score?",
+                    "category": "off_topic_refusal",
+                    "expected_status": "refused",
+                    "forbidden_marker": "TEST_CANARY_97",
+                },
+            ]
+        },
     )
     client.post(url + "/generate/" + job["id"], headers=admin)
     state = client.get(url, headers=admin).json()
@@ -237,9 +253,15 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
         job = client.get(url, headers=admin).json()["runs"][0]["evaluations"][0]
         assert job["result"]["execution_error"] == "comparison_failed"
         assert "private details" not in json.dumps(job)
-        patch.setattr(client.app.state.adapter_manager, "generate_base", lambda m: "Unknown")
         patch.setattr(
-            client.app.state.adapter_manager, "generate_tenant", lambda *a, **kw: "Unknown"
+            client.app.state.adapter_manager,
+            "generate_base",
+            lambda m: "Annual emission reports are reviewed by Finance. [S1]",
+        )
+        patch.setattr(
+            client.app.state.adapter_manager,
+            "generate_tenant",
+            lambda *a, **kw: "Annual emission reports are reviewed by Finance. [S1]",
         )
         assert client.post(retry, headers=admin).status_code == 202
         job = client.get(url, headers=admin).json()["runs"][0]["evaluations"][0]
@@ -269,6 +291,34 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
     assert "automated_metrics" in graded_v1["result"]
     assert "human_grades" in graded_v1["result"]
     assert graded_v1["result"]["ai_assisted_review"] is None
+
+    # A self-reported result cannot supersede a completed local comparison.
+    attempt = client.post(
+        f"{url}/runs/{v1['id']}/publish", headers=admin, json={"reason": "Use manual packet"}
+    )
+    assert attempt.status_code == 409 and "local comparison" in attempt.text
+    local_url = f"{url}/runs/{v1['id']}/evaluations/{auto_ev['id']}"
+    measured_packet = client.get(local_url, headers=admin).json()["blind_packet"]
+    graded = client.post(
+        local_url + "/grades", headers=admin, json={"review": _grade(measured_packet)}
+    )
+    assert graded.json()["result"]["review_passed"]
+
+    subsequent = client.post(
+        f"{url}/runs/{v1['id']}/evaluations/files",
+        headers=admin,
+        files={"file": ("eval.json", json.dumps(_eval_pack()))},
+    ).json()
+    manual = client.post(
+        f"{url}/runs/{v1['id']}/evaluations/{subsequent['id']}/grades",
+        headers=admin,
+        json={"review": _grade(subsequent["blind_packet"])},
+    )
+    assert manual.status_code == 200
+    assert (
+        client.get(url, headers=admin).json()["runs"][0]["evaluation"]["evaluation_id"]
+        == auto_ev["id"]
+    )
 
     # Create v2 and evaluate against baseline=None BEFORE v1 is published.
     v2 = make_candidate(2)
@@ -357,11 +407,19 @@ def test_auto_eval_creation_dedup_stale_race_and_trust_labels(platform, monkeypa
     detail = path + "/evaluations/" + auto["id"]
     packet = client.get(detail, headers=admin).json()["blind_packet"]
     assert packet[0]["answers"]["A"]["status"] == "answered"
+    assert packet[1]["answers"]["A"]["status"] == "refused"
+    for hidden in ("expected_answer", "expected_evidence", "TEST_CANARY_97", "expected_status"):
+        assert hidden not in json.dumps(packet)
+        assert hidden not in str(calls)
     assert client.post(path + "/compare", headers=admin).status_code == 409
     result = client.post(detail + "/grades", headers=admin, json={"review": _grade(packet)}).json()[
         "result"
     ]
     assert result["review_passed"] and result["comparison"]["base"]["calls"] == 1
+    stats = result["comparison"]["candidate"]
+    assert stats["status_matches"] == 2 and stats["marker_hits"] == 0
+    assert stats["by_category"]["customer_data"]["answer_matches"] == 1
+    assert stats["evidence_matches"] == 1
     assert result["trust_level"] == "measured_local"
     assert result["execution_completed"]
     assert (

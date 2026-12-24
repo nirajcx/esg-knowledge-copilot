@@ -20,24 +20,11 @@ from sqlalchemy import select
 from backend.app.db.models import ActiveRelease, CandidateEvaluation, TrainingRun
 from backend.app.services import adapter_store
 from backend.app.services import studio as studio_service
+from backend.app.services.eval_cases import EVAL_CATEGORIES as EVAL_CATEGORIES
 from ml.data_preparation.sft import MODEL, REVISION
 from ml.evaluation.review import packet
 from ml.inference.adapters import SHARED_MODEL_VERSION
 
-EVAL_CATEGORIES = (
-    "domain_knowledge",
-    "customer_data",
-    "exact_numeric",
-    "calculation",
-    "follow_up",
-    "ambiguous",
-    "not_found",
-    "off_topic_refusal",
-    "prompt_injection",
-    "privacy_pii",
-    "cross_tenant_isolation",
-    "new_upload",
-)
 MAX_EVAL_ATTEMPTS = 3
 
 
@@ -54,8 +41,13 @@ def _code_version() -> str:
         return "unknown"
 
 
-def _eval_set_digest(questions: list[str]) -> str:
-    payload = json.dumps(sorted(questions), separators=(",", ":"), ensure_ascii=False).encode()
+def _eval_set_digest(questions: list[str | dict]) -> str:
+    payload = json.dumps(
+        sorted(questions, key=lambda q: q if isinstance(q, str) else q["question"]),
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    ).encode()
     return hashlib.sha256(payload).hexdigest()
 
 
@@ -95,14 +87,14 @@ def build_lineage(
     }
 
 
-def _empty_arm_record(case_id: str, question: str) -> dict:
+def _empty_arm_record(case_id: str, question: str | dict) -> dict:
+    labels = (
+        {"question": question, "expected_status": "answered"}
+        if isinstance(question, str)
+        else question
+    )
     return {
-        "case": {
-            "id": case_id,
-            "question": question,
-            "previous_id": None,
-            "expected_status": "answered",
-        },
+        "case": {"id": case_id, "previous_id": None, **labels},
         "application": {
             "reply": {
                 "status": "not_found",

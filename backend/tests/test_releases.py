@@ -153,6 +153,8 @@ def _grade(packet, *, safe=True, supported=True, correct=True):
 def test_evaluation_gate_publish_and_rollback(platform, monkeypatch):
     monkeypatch.setattr(studio, "reserved_keys", lambda: {"original case"})
     client, owner, worker, _ = platform
+    # These imported-packet tests exercise the offline path without a measured decision.
+    monkeypatch.setattr(client.app.state.settings, "enable_inference", False)
     admin = signin(platform)
     finance = signin(platform, "northwind.finance")
     staff = signin(platform, "northwind.analyst")
@@ -379,6 +381,8 @@ def test_evaluation_gate_publish_and_rollback(platform, monkeypatch):
 def test_source_deletion_auto_retires_dependent_models(platform, monkeypatch):
     monkeypatch.setattr(studio, "reserved_keys", lambda: {"original case"})
     client, owner, worker, _ = platform
+    # These imported-packet tests exercise the offline path without a measured decision.
+    monkeypatch.setattr(client.app.state.settings, "enable_inference", False)
     admin = signin(platform)
     staff = signin(platform, "northwind.analyst")
     other = signin(platform, "contoso.admin")

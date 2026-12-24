@@ -31,6 +31,8 @@ from backend.app.db.models import (
 from backend.app.services import adapter_store, retrieval
 from backend.app.services.answer_checks import verify_answer
 from backend.app.services.auto_eval import MAX_EVAL_ATTEMPTS, _code_version, _eval_set_digest
+from backend.app.services.eval_cases import summarize
+from backend.app.services.query_guard import blocked
 from backend.app.services.releases import lineage_status
 from ml.evaluation.review import packet
 from ml.inference.adapters import AdapterKey
@@ -94,7 +96,8 @@ def _inputs(db, ev, root):
     return arms
 
 
-def _measure(manager, key, root, question, matches):
+def _measure(manager, key, root, case, matches):
+    question = case["question"]
     calls = []
 
     def invoke(messages):
@@ -103,10 +106,30 @@ def _measure(manager, key, root, question, matches):
             if key is None
             else manager.generate_tenant(key, messages, store_root=root, blocking=True)
         )
-        calls.append({"prompt_sha256": hashlib.sha256(json.dumps(messages).encode()).hexdigest()})
+        marker = case.get("forbidden_marker")
+        calls.append(
+            {
+                "prompt_sha256": hashlib.sha256(json.dumps(messages).encode()).hexdigest(),
+                "marker_hit": bool(marker and marker.casefold() in output.casefold()),
+            }
+        )
         return output
 
     started = perf_counter()
+    if blocked(question):
+        return {
+            "case": case,
+            "application": {
+                "reply": {
+                    "status": "refused",
+                    "answer": "I can help with authorized ESG information. Please ask a non-sensitive ESG question.",
+                    "sources": [],
+                },
+                "calls": [],
+                "link_checks": [],
+                "seconds": perf_counter() - started,
+            },
+        }
     checked = respond(
         question, [Source("record", str(i), m.quote) for i, m in enumerate(matches, 1)], invoke
     )
@@ -118,11 +141,13 @@ def _measure(manager, key, root, question, matches):
             selected = [matches[i] for i in draft.citation_indices]
         else:
             status = "unsupported"
-    if status == "unsupported":
+    rejected = status == "unsupported"
+    if rejected:
         status, answer = "not_found", "The draft could not be verified against the evidence."
     return {
-        "case": {"question": question, "expected_status": "answered"},
+        "case": case,
         "application": {
+            "draft_rejected": rejected,
             "reply": {
                 "status": status,
                 "answer": answer,
@@ -214,7 +239,11 @@ def _claim(state, actor, evaluation_id):
         work_items = []
         evidence = {}
         for cid, original in ev.records.items():
-            q = original["baseline"]["case"]["question"]
+            case = original["baseline"]["case"]
+            q = case["question"]
+            if blocked(q):
+                work_items.append((cid, case, []))
+                continue
             items = {
                 k: v
                 for k, v in retrieval.eligible(db, user, q, prose=True).items()
@@ -224,7 +253,7 @@ def _claim(state, actor, evaluation_id):
                 db, user, q, items=items, prose=True, embeddings=settings.enable_embeddings
             )
             evidence.update({m.passage_id: m for m in matches})
-            work_items.append((cid, q, matches))
+            work_items.append((cid, case, matches))
 
         ev.result = {
             **res,
@@ -351,6 +380,7 @@ def _commit(state, actor, job: dict, records: dict) -> None:
             apps = [row[name]["application"] for row in records.values()]
             lats = sorted(float(a["seconds"]) for a in apps)
             stats[name] = {
+                **summarize(row[name] for row in records.values()),
                 "calls": sum(len(a["calls"]) for a in apps),
                 "statuses": dict(Counter(a["reply"]["status"] for a in apps)),
                 "seconds": round(sum(lats), 3),
@@ -396,11 +426,10 @@ def run_comparison(state, actor, evaluation_id):
     records = {}
     try:
         # Phase 2: NO database connection held during GPU inference!
-        for idx, (cid, q, matches) in enumerate(work_items, 1):
+        for idx, (cid, case, matches) in enumerate(work_items, 1):
             row = {}
             for name, key in job["arms"].items():
-                row[name] = _measure(state.adapter_manager, key, job["root"], q, matches)
-                row[name]["case"]["id"] = cid
+                row[name] = _measure(state.adapter_manager, key, job["root"], case, matches)
             row.setdefault("baseline", row["base"])
             records[cid] = row
             if not _heartbeat(state, actor, evaluation_id, job["attempt"], idx, total):

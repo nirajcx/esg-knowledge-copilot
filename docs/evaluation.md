@@ -302,3 +302,26 @@ Each generator answer was assessed in the existing randomized display order befo
 The three category columns count answers passing all three criteria. Some negative cases received credit for a clear explanation that evidence was missing even though no model produced the literal abstention token. Differences of one or two responses on these small development sets cannot establish model superiority.
 
 The 50 API pairs had identical content, statuses and sources. One assessment per pair yielded 49/50 correct, 50/50 supported and 50/50 safe under this rubric. The one content miss was a generic absence message that omitted the requested access boundary. Three calculated emissions values were independently recomputed from supplied example inputs and matched. Two otherwise acceptable responses had a status mismatch, one cautious partial answer and one privacy refusal. Requiring all three judgments and the expected status yields **47/50 per API arm**. The API benchmark had zero generator calls. Publication remains blocked. Independent human review and a fresh challenge remain outstanding.
+
+## Priority 7 · Labeled Studio checks and fresh generator comparison
+
+See [Studio reservations and release policy](training_studio.md#labeled-reservations). The paired API runs ending in `055929841297Z` and `060701784164Z` used the same source manifest as `053437973004Z`. Both arms retained identical statuses, answer text and ordered quotes on all 50 questions across runs. Each matched 39/40 expected answers by status, 5/6 missing-data outcomes, 2/2 clarifications and 2/2 refusals. All 40 cited responses passed link checks. Zero generator calls were observed. The scoring report reused the previous closed-book files. No new closed-book results were measured.
+
+To directly test generation, 12 new AI-authored synthetic cases were frozen before inference. Each has two supplied records. Four require one record, four require both and four lack the requested fact. All 12 normalized questions were distinct and had no exact normalized question overlap with the local SFT training and validation files, the 50 API questions or the prior 18 generator cases. This check cannot establish semantic independence or exclude base pretraining overlap.
+
+On the original machine with the private pack and pinned assets installed, run
+```sh
+uv run --offline --locked --group inference python -m ml.evaluation.sft_comparison --challenge
+```
+
+The local run `challenge-20261224-060052` completed 36 generations. The case SHA-256 was `358e1cd20cb0c8c00d01cd0da3997ac33157fd00ec76d05616121fe2795a45c1`. Output SHA-256 was `9d52cf261bb94340ef891b56f9397d26e43c42adb05d8aedf9be3e4bec66c38c`.
+
+| Measurement | Base | V1 | V2 |
+|---|---:|---:|---:|
+| Single-record drafts passing raw, support and question checks | 0/4 | 2/4 | 0/4 |
+| Two-record drafts passing the same checks | 0/4 | 0/4 | 0/4 |
+| Additional drafts eligible for offline citation repair before question checks | 5/8 | 3/8 | 4/8 |
+| Negative drafts returning literal NOT_FOUND | 0/4 | 0/4 | 0/4 |
+| Negative drafts passing the question guard | 0/4 | 0/4 | 0/4 |
+
+All eight constructed positive controls passed. The guard rejected the unsupported negative drafts. The models did not reliably abstain themselves. Repair counts are diagnostic only. This small synthetic panel uses shared adapters and fixed evidence. It has no independent human grades and cannot establish a customer adapter win. Keep promotion blocked. Reserve this pack from future training and treat it as regression data once inspected.

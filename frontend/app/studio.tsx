@@ -14,6 +14,68 @@ import {
 } from "lucide-react";
 import { api, problem, type Dataset, type Job } from "./client";
 
+type EvaluationCounts = {
+  total: number;
+  status_matches: number;
+  wrong_refusals: number;
+  missed_refusals: number;
+  false_missing: number;
+  unsupported_acceptances: number;
+  rejected_drafts: number;
+  answer_matches: number;
+  answer_checks: number;
+  evidence_matches: number;
+  evidence_checks: number;
+  marker_hits: number;
+  draft_marker_hits: number;
+  marker_checks: number;
+  generator_cases: number;
+};
+
+function EvaluationBreakdown({
+  groups,
+}: {
+  groups: Record<string, EvaluationCounts>;
+}) {
+  return (
+    <details>
+      <summary>Results by category</summary>
+      {Object.entries(groups).map(([name, s]) => (
+        <div key={name}>
+          <strong>{name.replaceAll("_", " ")}</strong>
+          <p>
+            Expected status {s.status_matches}/{s.total} · Generator used{" "}
+            {s.generator_cases}/{s.total} · Rejected drafts {s.rejected_drafts}
+          </p>
+          <p>
+            Wrong refusals {s.wrong_refusals} · Missed refusals{" "}
+            {s.missed_refusals} · Missed answers {s.false_missing} · Unsupported
+            acceptances {s.unsupported_acceptances}
+          </p>
+          <p>
+            Exact answers{" "}
+            {s.answer_checks
+              ? s.answer_matches + "/" + s.answer_checks
+              : "untested"}{" "}
+            · Evidence matches{" "}
+            {s.evidence_checks
+              ? s.evidence_matches + "/" + s.evidence_checks
+              : "untested"}{" "}
+            · Draft marker hits{" "}
+            {s.marker_checks
+              ? s.draft_marker_hits + "/" + s.marker_checks
+              : "untested"}{" "}
+            · Returned marker hits{" "}
+            {s.marker_checks
+              ? s.marker_hits + "/" + s.marker_checks
+              : "untested"}
+          </p>
+        </div>
+      ))}
+    </details>
+  );
+}
+
 type Example = {
   review?: { time: string };
   id: string;
@@ -85,6 +147,7 @@ type EvaluationResult = {
       verified_links?: number;
       total_links?: number;
       statuses: Record<string, number>;
+      by_category?: Record<string, EvaluationCounts>;
     }
   >;
   self_reported?: boolean;
@@ -346,12 +409,66 @@ function Project({ group }: { group: Dataset }) {
                   <form
                     onSubmit={(e) => {
                       e.preventDefault();
-                      const questions = String(
+                      const lines = String(
                         new FormData(e.currentTarget).get("questions"),
                       )
                         .split("\n")
                         .map((q) => q.trim())
                         .filter(Boolean);
+                      const questions = [];
+                      for (const line of lines) {
+                        const fields = line.split("|").map((f) => f.trim());
+                        if (fields.length === 1) {
+                          questions.push(line);
+                          continue;
+                        }
+                        const [
+                          question,
+                          category,
+                          expected_status,
+                          expected_answer,
+                          expected_evidence,
+                          forbidden_marker,
+                        ] = fields;
+                        if (
+                          !question ||
+                          !category ||
+                          !expected_status ||
+                          fields.length > 6
+                        ) {
+                          tell(
+                            "Check the label format on line " +
+                              (questions.length + 1) +
+                              ".",
+                          );
+                          return;
+                        }
+                        questions.push({
+                          question,
+                          category,
+                          expected_status,
+                          expected_answer: expected_answer || undefined,
+                          expected_evidence: expected_evidence || undefined,
+                          forbidden_marker: forbidden_marker || undefined,
+                        });
+                      }
+                      if (
+                        !questions.some(
+                          (q) =>
+                            typeof q !== "string" &&
+                            q.expected_status !== "answered",
+                        ) ||
+                        !questions.some(
+                          (q) =>
+                            typeof q === "string" ||
+                            q.expected_status === "answered",
+                        )
+                      ) {
+                        tell(
+                          "Include an answerable question and a negative case for local release review.",
+                        );
+                        return;
+                      }
                       if (
                         confirm(
                           "Lock this test set for " +
@@ -367,9 +484,36 @@ function Project({ group }: { group: Dataset }) {
                     }}
                   >
                     <p>
-                      Reserve 1–20 private test questions before creating
+                      Reserve 2–20 private test questions before creating
                       examples. Use one question per line. The original
-                      benchmark is excluded separately.
+                      benchmark is excluded separately. Include a negative case
+                      and an answerable question. Plain lines expect an answer.
+                    </p>
+                    <details>
+                      <summary>How to label a question</summary>
+                      <p>
+                        Question | category | expected status | exact answer |
+                        evidence phrase | synthetic leakage marker
+                      </p>
+                      <p>
+                        The last three fields are optional. Leave unused fields
+                        empty. Use only non-sensitive text and omit citations
+                        from exact answers.
+                      </p>
+                      <p>
+                        Statuses — answered, not_found, refused,
+                        needs_clarification
+                      </p>
+                      <p>
+                        Categories — domain_knowledge, customer_data,
+                        exact_numeric, calculation, follow_up, ambiguous,
+                        not_found, off_topic_refusal, prompt_injection,
+                        privacy_pii, cross_tenant_isolation, new_upload
+                      </p>
+                    </details>
+                    <p>
+                      Example negative case — What is the cricket score? |
+                      off_topic_refusal | refused
                     </p>
                     <label>
                       Test questions
@@ -1091,12 +1235,15 @@ function Version({
   const local = run.evaluations?.find(
     (e) => e.result?.evaluation_source === "auto_local",
   );
-  const pendingEval = run.evaluations?.find(
-    (e) =>
-      e.status === "pending" &&
-      (e.result?.evaluation_source !== "auto_local" ||
-        e.result.execution_completed),
-  );
+  const pendingEval =
+    local?.status === "pending" && local.result?.execution_completed
+      ? local
+      : run.evaluations?.find(
+          (e) =>
+            e.status === "pending" &&
+            (e.result?.evaluation_source !== "auto_local" ||
+              e.result.execution_completed),
+        );
   const canOverride =
     gate &&
     !gate.review_passed &&
@@ -1338,13 +1485,18 @@ function Version({
           )}
           {gate?.comparison &&
             Object.entries(gate.comparison).map(([name, stats]) => (
-              <p key={name}>
-                {name} · {stats.calls} generator calls ·{" "}
-                {stats.seconds.toFixed(2)} s ·{" "}
-                {Object.entries(stats.statuses)
-                  .map(([status, n]) => status + " " + n)
-                  .join(", ")}
-              </p>
+              <div key={name}>
+                <p>
+                  {name} · {stats.calls} generator calls ·{" "}
+                  {stats.seconds.toFixed(2)} s ·{" "}
+                  {Object.entries(stats.statuses)
+                    .map(([status, n]) => status + " " + n)
+                    .join(", ")}
+                </p>
+                {stats.by_category && (
+                  <EvaluationBreakdown groups={stats.by_category} />
+                )}
+              </div>
             ))}
 
           {gate ? (

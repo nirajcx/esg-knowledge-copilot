@@ -15,7 +15,7 @@ from time import perf_counter
 from backend.app.services.answer_checks import verify_answer
 from backend.app.services.evidence import TAG, repair_citations, verify_grounded_draft
 from ml.data_preparation.sft_v2 import RESERVATIONS
-from ml.inference.assets import ADAPTER_FILES, MODEL_FILES, SFT, file_digest, verify
+from ml.inference.assets import ADAPTER_FILES, MODEL_FILES, ROOT, SFT, file_digest, verify
 from ml.inference.local import LocalModel, messages
 from ml.inference.retrieval import Source
 
@@ -28,7 +28,14 @@ PINS = {
 ARMS = ("base", "v1", "v2")
 
 
-def cases():
+CHALLENGE_SHA = "358e1cd20cb0c8c00d01cd0da3997ac33157fd00ec76d05616121fe2795a45c1"
+
+
+def cases(challenge=False):
+    if challenge:
+        path = ROOT / "data/p7/cases.jsonl"
+        verify(path, CHALLENGE_SHA)
+        return list(map(json.loads, path.read_text().splitlines()))
     path = PRIVATE / "sft-v2-reserved/cases.jsonl"
     verify(path, RESERVATIONS[-1])
     return list(map(json.loads, path.read_text().splitlines()))
@@ -39,14 +46,15 @@ def prompt(row):
     return messages(row["question"], sources)
 
 
-def generate():
-    rows = cases()
+def generate(challenge=False):
+    rows = cases(challenge)
     for name, pin in PINS.items():
         verify(V2 / name, pin)
     local = LocalModel()
     model = local.model
     model.load_adapter(str(V2), adapter_name="second", is_trainable=False, local_files_only=True)
-    out = PRIVATE / datetime.now(UTC).strftime("comparison-%Y%m%d-%H%M%S")
+    prefix = "challenge-" if challenge else "comparison-"
+    out = PRIVATE / (prefix + datetime.now(UTC).strftime("%Y%m%d-%H%M%S"))
     out.mkdir(mode=0o700)
     print(out.name)
     with (out / "outputs.jsonl").open("x") as f:
@@ -158,14 +166,15 @@ def summarize(rows, outputs):
 
 
 def report(out):
-    rows = cases()
+    challenge = out.name.startswith("challenge-")
+    rows = cases(challenge)
     path = out / "outputs.jsonl"
     outputs = list(map(json.loads, path.read_text().splitlines()))
     summary = summarize(rows, outputs)
     record = dict(
         results=summary,
         reference_controls=reference_controls(rows),
-        cases_sha256=RESERVATIONS[-1],
+        cases_sha256=CHALLENGE_SHA if challenge else RESERVATIONS[-1],
         output_sha256=file_digest(path),
         weights=[
             MODEL_FILES["model.safetensors"],
@@ -197,9 +206,15 @@ if __name__ == "__main__":
     parser.add_argument(
         "--score-run", help="Score a completed output directory by name without inference"
     )
-    run = parser.parse_args().score_run
+    parser.add_argument(
+        "--challenge", action="store_true", help="Use the separate frozen Priority 7 pack"
+    )
+    args = parser.parse_args()
+    run = args.score_run
     if run and (
-        Path(run).name != run or not run.startswith("comparison-") or (PRIVATE / run).is_symlink()
+        Path(run).name != run
+        or not run.startswith(("comparison-", "challenge-"))
+        or (PRIVATE / run).is_symlink()
     ):
         parser.error("Invalid run directory")
-    report(PRIVATE / run if run else generate())
+    report(PRIVATE / run if run else generate(args.challenge))

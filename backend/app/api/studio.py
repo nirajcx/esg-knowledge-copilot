@@ -17,6 +17,7 @@ from backend.app.services import auto_eval as auto_eval_service
 from backend.app.services import releases as release_service
 from backend.app.services import studio as service
 from backend.app.services.document_processing.examples import question_key
+from backend.app.services.eval_cases import ReservedCase
 from backend.app.services.eval_runner import lease_active, run_comparison
 
 router = APIRouter(prefix="/api/studio/{dataset_id}", tags=["training studio"])
@@ -28,7 +29,7 @@ class Input(BaseModel):
 
 
 class Reservation(Input):
-    questions: list[str] = Field(min_length=1, max_length=20)
+    questions: list[str | ReservedCase] = Field(min_length=1, max_length=20)
 
 
 class Review(Input):
@@ -176,27 +177,30 @@ def reserve(dataset_id: UUID, body: Reservation, request: Request, db: DB, user:
     )
     if workspace(db, user, dataset_id, optional=True):
         raise HTTPException(409, "Test set already locked")
-    keys = {question_key(q) for q in body.questions}
+    cases = [
+        item.model_dump(exclude_none=True)
+        if isinstance(item, ReservedCase)
+        else {"question": item, "expected_status": "answered"}
+        for item in body.questions
+    ]
+    questions = [case["question"] for case in cases]
+    keys = {question_key(q) for q in questions}
     if (
         "" in keys
         or len(keys) != len(body.questions)
-        or any(
-            len(q) > 300 or service.unsafe(q) or "<|" in q or "\x00" in q for q in body.questions
-        )
+        or any(len(q) > 300 or service.unsafe(q) or "<|" in q or "\x00" in q for q in questions)
     ):
         raise HTTPException(422, "Use distinct, non-sensitive test questions up to 300 characters.")
     service.reserved_keys()
     db.add(
-        Studio(
-            tenant_id=user.tenant_id, owner_id=user.id, dataset_id=dataset_id, reserved=sorted(keys)
-        )
+        Studio(tenant_id=user.tenant_id, owner_id=user.id, dataset_id=dataset_id, reserved=cases)
     )
     audit(db, request, user, "studio.reserve", dataset_id)
     return {"reserved": len(keys)}
 
 
 def append(studio, items, *, generated=False):
-    reserved = service.reserved_keys() | set(studio.reserved)
+    reserved = service.locked_keys(studio)
     seen = {question_key(row["question"]) for row in studio.examples}
     added = []
     for row in items:
@@ -332,6 +336,18 @@ def publish(
     studio, run = lookup(db, user, dataset_id, run_id)
     previous = db.get(ActiveRelease, dataset_id)
     replaced_id = previous.run_id if previous else None
+    gate = run.evaluation or {}
+    if gate.get("evaluation_source") == "manual_import" and db.scalar(
+        select(CandidateEvaluation.id)
+        .where(
+            CandidateEvaluation.run_id == run.id,
+            CandidateEvaluation.baseline_run_id == replaced_id,
+            CandidateEvaluation.result["evaluation_source"].astext == "auto_local",
+            CandidateEvaluation.result["execution_completed"].astext == "true",
+        )
+        .limit(1)
+    ):
+        raise HTTPException(409, "Use the completed local comparison for this baseline.")
     override = release_service.verify_publish_gate(
         run,
         body.override_reason,
@@ -529,7 +545,14 @@ def grade_evaluation(
     ev.result = result
     ev.graded_by = user.id
     ev.graded_at = datetime.now(UTC)
-    run.evaluation = result
+    current = run.evaluation or {}
+    # A later manual packet must not replace a measured decision on the same baseline.
+    if not (
+        result["self_reported"]
+        and current.get("evaluation_source") == "auto_local"
+        and current.get("baseline_run_id") == result["baseline_run_id"]
+    ):
+        run.evaluation = result
     status_note = "passed" if result["review_passed"] else ",".join(result["blocker_codes"])
     run.events = [*run.events, service.event(user, f"evaluation graded · {status_note}")]
     audit(db, request, user, "studio.eval.grade", ev.id)

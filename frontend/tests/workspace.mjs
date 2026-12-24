@@ -88,7 +88,9 @@ try {
   await ready("Training Studio");
   await page
     .getByLabel("Test questions")
-    .fill("Who verifies the meter serial number?");
+    .fill(
+      "Who verifies the meter serial number?\nWhat is the cricket score? | off_topic_refusal | refused",
+    );
   page.once("dialog", (d) => d.accept());
   await button("Lock test questions").click();
   await button("Generate drafts").waitFor();

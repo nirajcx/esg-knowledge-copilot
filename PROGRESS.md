@@ -241,3 +241,9 @@ All 104 development response cards received separate AI assessments. [Results an
 ## Priority 6 · Original assignment audit
 
 Reviewed the original DOCX, matched all nine ZIP members and verified all 25 distinct shared source hashes. The [current audit](docs/priority_6_audit.md) covers Sections 2 and 3 and the submission checklist. Default tests passed 280 with 24 opt-in skips. PostgreSQL, BGE and MPS passed 303 with one browser skip. The browser test passed separately using an isolated build and alternate backend port. Studio training handoff, structured evaluation, feedback, organization metrics, current dependency scan and authorized delivery are the main gaps.
+
+## Priority 7 — Labeled evaluation and measured promotion checks
+
+- Added [private Studio labels](docs/training_studio.md#labeled-reservations), per-category metrics, synthetic leakage checks and protection against replacing completed local comparisons with manual imports.
+- [Evaluation](docs/evaluation.md#priority-7--labeled-studio-checks-and-fresh-generator-comparison) retained 48/50 API status matches and 40/40 valid cited responses per arm with zero generator calls. A new frozen synthetic panel produced 36 generations. Strict positive passes were 0/8 base, 2/8 V1 and 0/8 V2. Independent tenant evaluation and human review remain open.
+- Default tests passed 289 with 25 skips. Offline integration passed 313 with one skip. The browser test passed separately. TypeScript, production build, Ruff and static checks on four notebooks passed. Keep publication blocked.
