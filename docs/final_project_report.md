@@ -14,7 +14,7 @@ Key measured outcomes:
 - **Training:** Stage A CPT (146 updates, Colab T4) reduced validation perplexity from `13.3984 → 12.3660`. Stage B SFT (260 updates, Colab T4) reduced answer loss from `1.3815 → 0.5661`. Synthetic tenant run `068f71ec-48fa-4618-8f77-1e75e43c3932` verified fresh runtime restart recovery (`step 10 → 11–12`, exact 10-step loss prefix preservation).
 - **Serving:** Real offline Apple MPS verification proved one shared pinned base model serving both `shared_sft` (`lora_B` norm `0.153205`) and the synthetic Colab T4 tenant adapter (`lora_B` norm `0.017678`) with distinct outputs (`7.99s` cold load vs `0.77s` warm tenant switch) and clean eviction.
 - **Evaluation honesty:** On the 50-case development regression benchmark, deterministic extraction + helpers reached `39/40` answered, `48/50` exact status matches, `40/40` valid links, and `0` generator calls. On the frozen 18-case shared-generator regression benchmark (now labeled regression, not untouched holdout), adding an offline BGE index doubled generator reach (`9/18 → 18/18`), Stage B achieved `16/18` (`88.9%`) valid document-level citation syntax vs `0/18` for base, and our per-sentence verifier (`verify_grounded_draft`) caught `15/18` uncited non-final sentences and `3/18` paraphrases — keeping **adversarial false positives at `0/6`** and **unsupported accepted answers at `0/18`**.
-- **Verification:** `280 passed, 24 skipped` default pytest, `ruff check`/`format` clean across 155 files, `alembic 0008 (head)` zero drift, `frontend run check && build` clean, `load_testing.benchmark` `192/192` passed (`0` failures).
+- **Verification:** `300 passed, 35 skipped` default pytest, `ruff check`/`format` clean across 169 files, `alembic 0010 (head)` zero drift, `frontend run check && build` clean, `load_testing.benchmark` `192/192` passed (`0` failures).
 
 ## 2. Business Problem
 
@@ -125,7 +125,7 @@ Strict separation between: (1) closed-book base vs Stage B, (2) 50-case paired a
 | 18-case shared-generator (gen reach) | `9/18` (BM25 only) | **`18/18`** (BM25 + BGE RRF) |
 | 18-case Stage B valid citation syntax | `0/18` (base) | **`16/18` (`88.9%`)** (Stage B, `3.373 s` median vs `5.775 s` base) |
 | 18-case accepted / adv. false positives | `0/18` / `0/6` | **`0/18` / `0/6`** (strict per-sentence verifier) |
-| Automated test suite | `119` default passed (initial) | **`280 passed, 24 skipped`**, `alembic 0008 (head)` clean |
+| Automated test suite | `119` default passed (initial) | **`300 passed, 35 skipped`**, `alembic 0010 (head)` clean |
 
 ## 19. Failure Analysis
 
@@ -169,7 +169,7 @@ First bottleneck: per-query lexical index rebuild. Production capacity plan targ
 
 ## 25. Engineering Problems Encountered and Solutions
 
-Full chronological record of 21 incidents, root causes, fixes, and verification results lives in [engineering-log.md](engineering-log.md) and [problems_and_ans.md](../problems_and_ans.md).
+The chronological record of incidents, root causes, fixes, and verification results lives in [engineering-log.md](engineering-log.md) and [problems_and_ans.md](../problems_and_ans.md).
 
 ## 26. Alternatives Considered
 
@@ -180,7 +180,7 @@ Full chronological record of 21 incidents, root causes, fixes, and verification 
 
 ## 27. Known Limitations
 
-- Independent human grades (`0/100` on 50-case, `0/36` on 18-case) remain unfilled.
+- Independent human grades (`50 API pairs and 54 three-arm responses awaiting review) remain unfilled.
 - Stage B SFT emits citations only on final sentences in `15/18` multi-sentence drafts.
 - Local inference is serialized per process (1 request in flight on Apple MPS).
 - Production gaps: TLS/HSTS, OIDC/SSO/MFA, token revocation, shared rate limits, antivirus/sandboxed parsers, CI CVE scanning, physical blob purge/crypto-shredding, and ingestion-time lexical indexing.
@@ -198,9 +198,10 @@ Full chronological record of 21 incidents, root causes, fixes, and verification 
 See [README.md](../README.md):
 ```sh
 make backend                                           # API + worker + Postgres
+npm --prefix frontend ci
 npm --prefix frontend run dev                          # Next.js UI on 127.0.0.1:3000
 uv run --locked ruff check . && uv run --locked ruff format --check .
-uv run --locked pytest -q                              # 280 passed, 24 skipped
+uv run --locked pytest -q                              # 300 passed, 35 skipped
 uv run --locked python -m load_testing.benchmark       # 192/192 synthetic load test
 ```
 
@@ -210,6 +211,17 @@ See [AI_USAGE.md](../AI_USAGE.md) for full disclosure of AI coding assistance an
 
 ## Integration review addendum
 
-The local comparison runner releases its database connection during model generation. A five-minute lease and an attempt number prevent a replaced worker from changing the new result. The UI polls for progress. An administrator must retry an interrupted comparison. The three-attempt limit applies per job. Automatic evaluation currently expects answerable prose questions. The separate 50-case application benchmark covers routing and calculations.
+The local comparison runner releases its database connection during model generation. A five-minute lease and an attempt number prevent a replaced worker from changing the new result. The UI polls for progress. An administrator must retry an interrupted comparison. The three-attempt limit applies per job. Automatic evaluation combines locked manual labels and frozen test rows. The controlled comparison uses single-turn evidence. The separate 50-case application benchmark covers routing and calculations.
 
-The [citation experiment](evaluation.md) produced no accepted raw generated answers on the 18-case regression. One experimental reply could be repaired with exact evidence. Citation repair remains outside live chat. The [SFT v2 experiment](sft_v2_plan.md) ran for 38 updates on Colab T4. Validation answer loss decreased from 0.5699 to 0.4688. The separate three-way comparison recorded 0/12 strictly supported raw v2 drafts. [AI-assisted assessment](evaluation.md#priority-5--ai-assisted-development-review) gave v2 9/18 across all three criteria. See the [current compliance audit](priority_6_audit.md). Independent grades and authorized artifact delivery remain outstanding.
+The [citation experiment](evaluation.md) produced no accepted raw generated answers on the 18-case regression. One experimental reply could be repaired with exact evidence. Citation repair remains outside live chat. The [SFT v2 experiment](sft_v2_plan.md) ran for 38 updates on Colab T4. Validation answer loss decreased from 0.5699 to 0.4688. The separate three-way comparison recorded 0/12 strictly supported raw v2 drafts. [AI-assisted assessment](evaluation.md#priority-5--ai-assisted-development-review) gave v2 9/18 across all three criteria. See the [current compliance audit](final_submission_audit.md). Independent grades and authorized artifact delivery remain outstanding.
+
+## Final Submission Audit Addendum (Priorities 7–9B, 24 December 2026)
+
+See [final_submission_audit.md](final_submission_audit.md) for the complete requirement-by-requirement verification and manual checklist.
+
+- **Priority 7:** Labeled Studio reservations, per-category scoring, shared pre-retrieval guard, synthetic leakage markers, `auto_local` precedence over manual imports, and fresh 12-case synthetic generator challenge (`0/8` base, `2/8` V1, `0/8` V2 raw strict positive passes; `0/4` two-record; `0/4` literal `NOT_FOUND`).
+- **Priority 8A:** Deterministic SHA-256 grouped `train`/`validation`/`test` splitting, Union-Find leakage prevention across versions/near-duplicates/shared quotes, `negative`/`missing_info`/`clarification` behavior examples, preserved manual reservations, honest `insufficient` blocking (`409`), and frozen checksums/lineage.
+- **Priority 8B:** Tenant/dataset quotas, heuristic token/time/VRAM estimates with explicit assumptions, durable manual GPU handoff & failure recovery (`POST /runs/{id}/failure`), verified shared-parent adapter lineage (`fresh_base`/`shared_sft`/`shared_cpt`), and updated [04_tenant_adapter.ipynb](../ml/notebooks/04_tenant_adapter.ipynb) (`7276eb7e...20bd`, static-only, switches `False`).
+- **Priority 9A:** Migration `0009` structured feedback categories/corrections, RLS-protected `feedback_reviews` queue, poisoning/reserved/deleted-source blocking, and pending-only draft conversion with local provenance stripped from exports.
+- **Priority 9B + Audit Fix:** Migration `0010` scalar-only `chat_usage_events` (`implicit_returning=False`), SQL-aggregated `GET /api/analytics/admin` with date filters/pagination/RLS, responsive zero-dependency admin dashboard, and unified `record_usage()` fixing missing telemetry on standalone `POST /api/chat`.
+- **Final verification.** See [current checks](final_submission_audit.md) for integration, browser, schema, dependency and evaluation results.

@@ -162,7 +162,9 @@ def select(rows, tok):
                 removed[result.reason] += 1
                 continue
         chat = [dict(role="system", content=SYSTEM), dict(role="user", content=row["prompt"])]
-        prefix = tok.apply_chat_template(chat, tokenize=True, add_generation_prompt=True)
+        prefix = tok.apply_chat_template(
+            chat, tokenize=True, return_dict=False, add_generation_prompt=True
+        )
         size = len(tok.encode(row["answer"], add_special_tokens=False)) + 1
         total = len(prefix) + size
         if size > 128 or total > 768:

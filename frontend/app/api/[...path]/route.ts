@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 
 const cookie = "esg_session";
 const allowed = {
-  GET: /^(studio\/[\w-]+(\/notebook|\/runs\/[\w-]+\/evaluations\/[\w-]+)?|releases|models|auth\/me|overview|datasets|datasets\/[\w-]+\/versions|jobs\/[\w-]+|shared\/[\w-]+|files\/[\w-]+\/view|conversations(\/[\w-]+\/messages)?)$/,
-  POST: /^(studio\/[\w-]+\/(reserve|queue|rollback|generate\/[\w-]+|review\/[\w-]+|pairs\/[\w-]+\/files|runs\/[\w-]+\/(export|cancel|retire|compare|publish|evaluations\/files|evaluations\/[\w-]+\/(grades|cancel)|result\/files))|auth\/(login|logout)|datasets\/[\w-]+\/files|conversations(\/[\w-]+\/messages)?|messages\/[\w-]+\/feedback|search)$/,
+  GET: /^(studio\/[\w-]+(\/notebook|\/pipeline|\/runs\/[\w-]+\/evaluations\/[\w-]+)?|feedback|analytics\/admin|releases|models|auth\/me|overview|datasets|datasets\/[\w-]+\/versions|jobs\/[\w-]+|shared\/[\w-]+|files\/[\w-]+\/view|conversations(\/[\w-]+\/messages)?)$/,
+  POST: /^(studio\/[\w-]+\/(reserve|queue|rollback|examples|split\/preview|generate\/[\w-]+|review\/[\w-]+|pairs\/[\w-]+\/files|runs\/[\w-]+\/(export|cancel|retire|compare|publish|failure|evaluations\/files|evaluations\/[\w-]+\/(grades|cancel)|result\/files))|feedback\/[\w-]+\/(convert|dismiss|reject)|auth\/(login|logout)|datasets\/[\w-]+\/files|conversations(\/[\w-]+\/messages)?|messages\/[\w-]+\/feedback|search)$/,
   DELETE: /^(conversations|files)\/[\w-]+$/,
 };
 const headers = { "Cache-Control": "private, no-store" };

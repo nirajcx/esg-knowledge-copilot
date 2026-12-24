@@ -38,12 +38,18 @@ The experimental SFT v2 ZIP `esg-sft-v2-20261224-051448.zip` is 4,104,036 bytes.
 
 ## 4. Evaluation Result Artifacts (Ignored / Outside Git)
 
-- Latest API run `application-20261224T053437973004Z` and three-arm run `comparison-20261224-053245` have separate private AI review results. [Aggregate scores](evaluation.md#priority-5--ai-assisted-development-review) do not constitute independent grades.
+- AI-reviewed API run `application-20261224T053437973004Z` and three-arm run `comparison-20261224-053245` have separate private AI review results. [Aggregate scores](evaluation.md#priority-5--ai-assisted-development-review) do not constitute independent grades.
 - 50-case paired development runs under `data/evaluation/` (`closed-20261223T160342990230Z`, `application-20261223T160703651638Z`, `application-20261223T174119769087Z`, `application-20261223T204655845789Z`). Human grades: **pending (`0/100`)**.
 - 18-case shared-generator regression runs stored privately outside Git (`challenge-20261223`, `challenge-20261223-bge`). Human grades: **pending (`0/36`)**.
+
+- The post-review API regression and 12-case frozen shared-generator panel are documented in [evaluation.md](evaluation.md). The 36-side two-arm form above is historical. The newer review covers 50 API pairs and 54 three-arm responses.
 
 ## 5. Reproduction & Licensing Constraints
 
 - Verify third-party publisher redistribution terms before sharing any source PDFs/XLSXs from [KNOWLEDGE_BASE.md](../KNOWLEDGE_BASE.md).
 - Reproduce local setup with `make backend` and `npm --prefix frontend run dev`. Verify digests with `shasum -a 256 <file>`.
 - Deliver permitted private archives only through an approved private channel designated by the hiring team.
+
+## Integration review additions
+
+Retain the private 50-case results ending in `065327246181Z` and `065632565681Z`, and the 12-case panel with run `challenge-20261224-065857`. See [measurement scope](evaluation.md#post-integration-regression). Include only permitted questions and results in the private delivery. Never include the blinded mapping in a grader's packet.

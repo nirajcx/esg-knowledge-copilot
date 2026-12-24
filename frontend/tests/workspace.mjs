@@ -94,10 +94,13 @@ try {
   page.once("dialog", (d) => d.accept());
   await button("Lock test questions").click();
   await button("Generate drafts").waitFor();
+  await page.getByText("Add behavior example", { exact: true }).first().waitFor();
+  await page.getByText("Split readiness", { exact: false }).waitFor();
   await screenshot("studio");
   await button("Generate drafts").click();
   await button("Approve").click();
   await button("Configure run").click();
+  await page.getByText("Dataset split report", { exact: true }).waitFor();
   await page.getByRole("checkbox").check();
   await button("Queue handoff").click();
   await button("Download snapshot").waitFor();
@@ -253,10 +256,38 @@ try {
   await page.locator(".stats strong").getByText("1").first().waitFor();
   await page.setViewportSize({ width: 1340, height: 840 });
   await ready("Dashboard");
+  await page.getByText("Organization analytics", { exact: true }).waitFor();
+  await page.getByText("Daily usage trend", { exact: true }).waitFor();
+  await page.getByText("Answer outcome distribution", { exact: true }).waitFor();
   await page.getByText("Energy monitoring").waitFor();
   await page.waitForTimeout(350);
   await page.getByText("1 / 1", { exact: true }).waitFor();
   await screenshot("dashboard");
+  await page.getByText("Energy monitoring").click();
+  await page.locator("article").nth(1).waitFor();
+  await page.locator("article").nth(1).getByRole("button", { name: "Not helpful", exact: true }).click();
+  await page.getByLabel("Issue category").selectOption("incomplete_answer");
+  await page.getByLabel("Reason (optional)").fill("Needs exact monitoring note");
+  await page
+    .getByLabel("Suggested correction (optional)")
+    .fill("monitored daily");
+  await button("Submit feedback").click();
+  await page.getByText(/Flagged: incomplete answer/).waitFor();
+  await link("Training Studio").click();
+  await ready("Training Studio");
+  await button("Feedback").click();
+  await ready("Feedback review queue");
+  await page.getByText("Needs exact monitoring note").waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  );
+  await page.setViewportSize({ width: 1340, height: 840 });
+  await button("Dismiss").click();
+  await page.getByText("Feedback dismissed.").waitFor();
+  await link("Copilot").click();
   await page.getByText("Energy monitoring").click();
   await page.locator("article").nth(1).waitFor();
   page.once("dialog", (d) => d.accept());
@@ -296,6 +327,7 @@ try {
   await button("Sign out").click();
   await ready("Welcome back");
   await login("contoso.analyst");
+  assert.equal(await page.getByText("Organization analytics", { exact: true }).count(), 0);
   await link("Documents").first().click();
   await ready("Version history");
   assert.equal(await link("Training Studio").count(), 0);

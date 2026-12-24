@@ -170,6 +170,85 @@ class Turn(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     rating: Mapped[str | None]
     reason: Mapped[str | None]
+    feedback_category: Mapped[str | None]
+    feedback_correction: Mapped[str | None]
+
+
+class ChatUsageEvent(Base):
+    """Aggregate-only usage telemetry (zero prompt/answer/source text). Admin-read RLS."""
+
+    __tablename__ = "chat_usage_events"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["organizations.id"]),
+        ForeignKeyConstraint(["tenant_id", "user_id"], ["accounts.tenant_id", "accounts.id"]),
+        CheckConstraint(
+            "status IN ('answered','partial','not_found','needs_clarification','refused')",
+            name="ck_chat_usage_events_status",
+        ),
+        CheckConstraint("latency_ms >= 0", name="ck_chat_usage_events_latency"),
+        Index("ix_chat_usage_events_tenant_time", "tenant_id", "created_at"),
+        {"implicit_returning": False},
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    user_id: Mapped[UUID]
+    status: Mapped[str]
+    serving_mode: Mapped[str]
+    used_generator: Mapped[bool] = mapped_column(default=False)
+    latency_ms: Mapped[int]
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FeedbackReview(Base):
+    """RLS-protected admin review queue entry derived from user chat feedback."""
+
+    __tablename__ = "feedback_reviews"
+    __table_args__ = (
+        ForeignKeyConstraint(["tenant_id"], ["organizations.id"]),
+        ForeignKeyConstraint(["tenant_id", "owner_id"], ["accounts.tenant_id", "accounts.id"]),
+        ForeignKeyConstraint(["tenant_id", "reviewed_by"], ["accounts.tenant_id", "accounts.id"]),
+        ForeignKeyConstraint(["tenant_id", "dataset_id"], ["datasets.tenant_id", "datasets.id"]),
+        ForeignKeyConstraint(
+            ["tenant_id", "converted_dataset_id"], ["datasets.tenant_id", "datasets.id"]
+        ),
+        ForeignKeyConstraint(["message_id"], ["chat_turns.id"], ondelete="CASCADE"),
+        UniqueConstraint("tenant_id", "message_id", name="uq_feedback_reviews_message"),
+        CheckConstraint("rating IN ('up','down')", name="ck_feedback_reviews_rating"),
+        CheckConstraint(
+            "category IS NULL OR category IN ("
+            "'inaccurate_answer','missing_information','incorrect_citation',"
+            "'incomplete_answer','unsafe_response')",
+            name="ck_feedback_reviews_category",
+        ),
+        CheckConstraint(
+            "status IN ('pending','converted','dismissed','rejected_unsafe','rating_only')",
+            name="ck_feedback_reviews_status",
+        ),
+        Index("ix_feedback_reviews_queue", "tenant_id", "status", "created_at"),
+    )
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    tenant_id: Mapped[UUID]
+    message_id: Mapped[UUID]
+    owner_id: Mapped[UUID]
+    dataset_id: Mapped[UUID | None]
+    source_file_id: Mapped[UUID | None]
+    source_passage_id: Mapped[UUID | None]
+    source_sha256: Mapped[str | None]
+    source_location: Mapped[dict | None] = mapped_column(JSONB)
+    question: Mapped[str]
+    assistant_answer: Mapped[str]
+    rating: Mapped[str]
+    category: Mapped[str | None]
+    reason: Mapped[str | None]
+    correction: Mapped[str | None]
+    status: Mapped[str] = mapped_column(default="pending")
+    converted_dataset_id: Mapped[UUID | None]
+    converted_example_id: Mapped[UUID | None]
+    reviewed_by: Mapped[UUID | None]
+    review_note: Mapped[str | None]
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
 class Studio(Base):

@@ -1,6 +1,6 @@
 # Assignment coverage
 
-> Earlier assessment. The [Priority 6 assignment audit](priority_6_audit.md) supersedes the status and counts below.
+> Earlier assessment. The [current submission audit](final_submission_audit.md) supersedes the status and counts below.
 
 Status on 23 December 2026. The [progress log](../PROGRESS.md) records measurements. We use the stricter section 3.10 minimum of 40 questions and reserve 50, including the ten starter cases. Neither the 25-case submission checklist nor the small generation diagnostic replaces that comparison.
 

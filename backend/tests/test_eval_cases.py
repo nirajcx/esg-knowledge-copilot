@@ -149,3 +149,42 @@ def test_automatic_gate_requires_positive_and_negative_and_blocks_wrong_gold():
     assert {"expected_answer_mismatch", "expected_evidence_mismatch"} <= failures(
         record(case(expected_answer="Audit.", expected_evidence="Audit"), "answered", "Unknown")
     )
+
+
+def test_frozen_test_examples_join_manual_eval_without_exporting_private_labels():
+    manual = SimpleNamespace(reserved=["Original manual question"])
+    extra = [
+        {
+            "question": f"Case {n}?",
+            "answer": "Short excerpt",
+            "sha256": "a" * 64,
+            "example_type": kind,
+        }
+        for n, kind in enumerate(("positive", "negative", "missing_info", "clarification"))
+    ]
+    run = SimpleNamespace(
+        snapshot={
+            "splits": {
+                "auto_test_examples": extra,
+                "validation_examples": [{"question": "validation"}],
+            }
+        }
+    )
+    cases = auto_eval.evaluation_questions(manual, run)
+    assert len(cases) == 5 and len(manual.reserved) == 1
+    assert [r["expected_status"] for r in cases[1:]] == [
+        "answered",
+        "refused",
+        "not_found",
+        "needs_clarification",
+    ]
+    assert auto_eval._eval_set_digest(cases) != auto_eval._eval_set_digest(manual.reserved)
+    for sha, match in (("b" * 64, 0), ("a" * 64, 1)):
+        row = record(
+            cases[1],
+            "answered",
+            "Short excerpt. [S1]",
+            [{"quote": "Short excerpt.", "sha256": sha}],
+        )
+        assert eval_cases.checks(row)["evidence_matches"] == match
+    assert auto_eval.evaluation_questions(manual, SimpleNamespace(snapshot={})) == manual.reserved

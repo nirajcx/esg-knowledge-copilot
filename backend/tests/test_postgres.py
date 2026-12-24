@@ -401,6 +401,7 @@ def test_grounded_model_rejects_rewording_and_rechecks_permissions(platform, mon
     )
     response = ask(q)
     assert response["status"] == "partial" and "may occur" not in response["answer"]
+    assert response["used_generator"] and not response["model_version"]
     monkeypatch.setitem(client.app.state._state, "generate", lambda _: content + " [S1]")
     assert ask(q)["mode"] == "model"
     missing = ask({"question": "In which year must compressor inspections occur?"})

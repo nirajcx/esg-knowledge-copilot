@@ -84,6 +84,7 @@ def checks(record):
     ]
     gold = case.get("expected_answer")
     evidence = case.get("expected_evidence")
+    expected_sha = case.get("expected_source_sha256")
     return {
         "total": 1,
         "status_matches": int(expected == actual),
@@ -97,7 +98,14 @@ def checks(record):
         "answer_checks": int(bool(gold)),
         "answer_matches": int(bool(gold) and actual == "answered" and answer == normalize(gold)),
         "evidence_checks": int(bool(evidence)),
-        "evidence_matches": int(bool(evidence) and any(normalize(evidence) in q for q in quotes)),
+        "evidence_matches": int(
+            bool(evidence)
+            and any(
+                normalize(evidence) in quote
+                and (not expected_sha or source.get("sha256") == expected_sha)
+                for quote, source in zip(quotes, reply["sources"], strict=True)
+            )
+        ),
         "draft_marker_hits": int(any(c.get("marker_hit") for c in app["calls"])),
         "marker_checks": int(bool(marker)),
         "marker_hits": int(

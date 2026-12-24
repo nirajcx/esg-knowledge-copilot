@@ -1,6 +1,7 @@
 """Administrator-only training preparation, offline handoff, evaluation gates and releases."""
 
 import hashlib
+from collections import Counter
 from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID
@@ -14,8 +15,10 @@ from backend.app.db.access import visible_datasets
 from backend.app.db.models import ActiveRelease, CandidateEvaluation, Dataset, Studio, TrainingRun
 from backend.app.services import adapter_store
 from backend.app.services import auto_eval as auto_eval_service
+from backend.app.services import dataset_split as split_service
 from backend.app.services import releases as release_service
 from backend.app.services import studio as service
+from backend.app.services import training_pipeline as pipeline_service
 from backend.app.services.document_processing.examples import question_key
 from backend.app.services.eval_cases import ReservedCase
 from backend.app.services.eval_runner import lease_active, run_comparison
@@ -44,6 +47,17 @@ class Plan(Input):
     provider: Literal["colab", "kaggle"]
     preset: Literal["conservative", "standard"]
     rights_confirmed: Literal[True]
+    split: split_service.SplitConfig | None = None
+    parent_adapter: Literal["fresh_base", "shared_sft", "shared_cpt"] = "fresh_base"
+
+
+class ExampleCreate(Input):
+    example_type: Literal["positive", "negative", "missing_info", "clarification"]
+    question: str = Field(min_length=1, max_length=800)
+    answer: str = Field(min_length=1, max_length=1200)
+    file_id: UUID | None = None
+    passage_id: UUID | None = None
+    quote: str = Field(default="", max_length=1200)
 
 
 class Report(Input):
@@ -57,6 +71,27 @@ class Report(Input):
     eval_loss: float | None = Field(default=None, ge=0, lt=1000, allow_inf_nan=False)
     peak_vram_gib: float | None = Field(default=None, gt=0, lt=200, allow_inf_nan=False)
     resumed_from_step: int | None = Field(default=None, ge=0, le=200)
+    base_model: str | None = Field(default=None, max_length=200)
+    base_revision: str | None = Field(default=None, max_length=64)
+    parent_adapter_id: str | None = Field(default=None, max_length=40)
+    parent_adapter_sha256: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    checkpoint_sha256: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+    resumed_from_checkpoint_sha256: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
+
+
+class FailureReport(Input):
+    reason: Literal[
+        "colab_runtime_disconnected",
+        "free_gpu_unavailable",
+        "cuda_oom",
+        "non_finite_loss",
+        "checkpoint_corrupted",
+        "parent_adapter_mismatch",
+        "operator_interrupted",
+        "other",
+    ]
+    step: int | None = Field(default=None, ge=0, le=200)
+    notes: str | None = Field(default=None, max_length=300)
 
 
 class GradeSubmission(Input):
@@ -134,11 +169,47 @@ def summary(run, *, lineage=None, evaluations=None):
             "evaluation",
         )
     }
+    data["handoff"] = pipeline_service.handoff_summary(run)
     if lineage is not None:
         data["lineage"] = lineage
     if evaluations is not None:
         data["evaluations"] = evaluations
     return data
+
+
+def _reserved_summary(studio: Studio | None) -> dict | None:
+    if not studio:
+        return None
+    by_status: Counter[str] = Counter()
+    by_category: Counter[str] = Counter()
+    norm_questions: list[str] = []
+    for item in studio.reserved:
+        if isinstance(item, str):
+            by_status["answered"] += 1
+            by_category["unclassified"] += 1
+            norm_questions.append(question_key(item))
+        else:
+            by_status[item.get("expected_status", "answered")] += 1
+            by_category[item.get("category", "unclassified")] += 1
+            norm_questions.append(question_key(item.get("question", "")))
+    return {
+        "count": len(studio.reserved),
+        "by_status": dict(by_status),
+        "by_category": dict(by_category),
+        "sha256": split_service.canonical_digest(sorted(norm_questions)),
+    }
+
+
+def _dataset_report(studio: Studio | None, config: split_service.SplitConfig | None = None):
+    if not studio:
+        return None
+    cfg = config or split_service.SplitConfig(mode="auto_split")
+    return split_service.build_split(
+        studio.examples,
+        studio.reserved,
+        service.reserved_keys(),
+        cfg,
+    )
 
 
 @router.get("")
@@ -154,9 +225,12 @@ def overview(dataset_id: UUID, db: DB, user: Admin):
         by_run.setdefault(ev.run_id, []).append(eval_summary(ev))
     run_rows = db.scalars(runs(dataset_id)).all()
     release = db.get(ActiveRelease, dataset_id)
+    report = _dataset_report(studio)
     return dict(
         revision=studio.revision if studio else 0,
         reserved=len(studio.reserved) if studio else 0,
+        reserved_summary=_reserved_summary(studio),
+        dataset_report=report["preview"] if report else None,
         examples=studio.examples if studio else [],
         release=release_service.release_summary(release),
         runs=[
@@ -243,6 +317,90 @@ def pairs(dataset_id: UUID, file_id: UUID, file: UploadFile, request: Request, d
     return append(studio, service.import_pairs(source, file.filename or "", data, db))
 
 
+@router.post("/examples")
+def add_example_item(dataset_id: UUID, body: ExampleCreate, request: Request, db: DB, user: Admin):
+    from backend.app.db.models import Passage
+
+    studio = workspace(db, user, dataset_id)
+    if body.example_type == "positive" and not body.file_id:
+        raise HTTPException(422, "Positive examples require a ready source file.")
+    file = None
+    passage = None
+    quote = body.quote
+    if body.file_id:
+        file = service.source(db, studio, body.file_id)
+        if not quote:
+            raise HTTPException(422, "Provide an exact source quote when linking a source file.")
+        if body.passage_id:
+            passage = db.scalar(
+                select(Passage).where(Passage.id == body.passage_id, Passage.file_id == file.id)
+            )
+            if not passage or quote not in passage.text:
+                raise HTTPException(422, "Quote does not match the specified source passage.")
+        else:
+            passage = next(
+                (
+                    p
+                    for p in db.scalars(
+                        select(Passage).where(Passage.file_id == file.id).order_by(Passage.id)
+                    )
+                    if quote in p.text
+                ),
+                None,
+            )
+            if not passage:
+                raise HTTPException(422, "Quote not found in the selected source file.")
+    row = service.candidate(
+        file, passage, body.question, body.answer, quote, kind=body.example_type
+    )
+    result = append(studio, [row])
+    audit(db, request, user, "studio.example.add", dataset_id)
+    return {**result, "revision": studio.revision, "example": row}
+
+
+@router.get("/pipeline")
+def pipeline_info(
+    dataset_id: UUID,
+    db: DB,
+    user: Admin,
+    preset: Literal["conservative", "standard"] = "conservative",
+):
+    studio = workspace(db, user, dataset_id, optional=True)
+    split = _dataset_report(studio)
+    return _pipeline(db, user, dataset_id, preset, split["export_train"] if split else [])
+
+
+def _pipeline(db, user, dataset_id, preset, approved):
+    return {
+        "remote_orchestration": False,
+        "parent_adapters": pipeline_service.parent_options(),
+        "eligibility": pipeline_service.check_training_eligibility(
+            db,
+            tenant_id=user.tenant_id,
+            dataset_id=dataset_id,
+            examples=approved,
+            preset=preset,
+        ),
+        "failure_reasons": list(pipeline_service.FAILURE_REASONS),
+    }
+
+
+@router.post("/split/preview")
+def preview_split(
+    dataset_id: UUID,
+    body: split_service.SplitConfig,
+    db: DB,
+    user: Admin,
+    preset: Literal["conservative", "standard"] = "conservative",
+):
+    studio = workspace(db, user, dataset_id)
+    report = _dataset_report(studio, body)
+    return {
+        **report["preview"],
+        "pipeline": _pipeline(db, user, dataset_id, preset, report["export_train"]),
+    }
+
+
 def current(studio, revision):
     if studio.revision != revision:
         raise HTTPException(409, "Review changed. Refresh before proceeding.")
@@ -292,17 +450,83 @@ def queue(dataset_id: UUID, body: Plan, request: Request, db: DB, user: Admin):
     prior = db.scalars(runs(dataset_id)).all()
     if any(r.status in ("queued", "exported") for r in prior):
         raise HTTPException(409, "One open handoff per dataset. Cancel or register it first.")
-    snapshot = service.snapshot(rows, body.preset, body.provider)
+    parent_lineage = pipeline_service.resolve_parent_adapter(body.parent_adapter)
+    cfg = body.split or split_service.SplitConfig(mode="legacy_all_train")
+    split_result = split_service.build_split(
+        studio.examples, studio.reserved, service.reserved_keys(), cfg
+    )
+    public_summary = split_result["public_summary"]
+    export_train = split_result["export_train"]
+    if not export_train:
+        raise HTTPException(
+            409,
+            "Insufficient dataset: no approved positive training examples remain after "
+            "splitting and leakage checks.",
+        )
+    if (
+        cfg.mode == "auto_split"
+        and not public_summary["sufficiency"]["sufficient"]
+        and not cfg.allow_insufficient
+    ):
+        reasons = "; ".join(r["message"] for r in public_summary["sufficiency"]["reasons"])
+        raise HTTPException(409, f"Insufficient dataset for requested split: {reasons}")
+    # Serialize cross-dataset reservations before reading this tenant's quota.
+    db.execute(
+        text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 2))"),
+        {"key": str(user.tenant_id)},
+    )
+    eligibility = pipeline_service.check_training_eligibility(
+        db,
+        tenant_id=user.tenant_id,
+        dataset_id=dataset_id,
+        examples=export_train,
+        preset=body.preset,
+    )
+    if not eligibility["eligible"]:
+        failed = [c for c in eligibility["checks"] if not c["ok"]]
+        detail = "; ".join(f"{c['message']} {c['action']}" for c in failed)
+        status_code = (
+            429
+            if any(c["code"] in ("daily_runs_tenant", "open_handoffs_tenant") for c in failed)
+            else 409
+        )
+        raise HTTPException(status_code, f"Training eligibility check failed: {detail}")
+    snapshot = service.snapshot(
+        export_train,
+        body.preset,
+        body.provider,
+        split_summary=public_summary if body.split is not None else None,
+        parent_adapter=parent_lineage,
+    )
+    note = (
+        f"rights confirmed and queued · {cfg.mode} · parent={parent_lineage['id']} · "
+        f"train={public_summary['counts']['train_positive']} "
+        f"val={public_summary['counts']['validation']} "
+        f"test={public_summary['counts']['auto_test']}"
+        f"+{public_summary['counts']['manual_reserved']}m"
+    )
+    if cfg.mode == "auto_split" and not public_summary["sufficiency"]["sufficient"]:
+        note += " · insufficient_acknowledged"
     run = TrainingRun(
         tenant_id=user.tenant_id,
         dataset_id=dataset_id,
         owner_id=user.id,
         version=1 + len(prior),
         status="queued",
-        snapshot={"pack": snapshot, "lineage": rows},
+        snapshot={
+            "pack": snapshot,
+            "lineage": split_result["lineage"],
+            "splits": {
+                "summary": public_summary,
+                "train_behavior_examples": split_result["train_behavior"],
+                "validation_examples": split_result["validation"],
+                "auto_test_examples": split_result["auto_test"],
+            },
+        },
         digest=service.digest(snapshot),
-        settings=snapshot["settings"],
-        events=[service.event(user, "rights confirmed and queued")],
+        # Detailed source names, record IDs and diagnostics stay local.
+        settings={**snapshot["settings"], **({"split": public_summary} if body.split else {})},
+        events=[service.event(user, note)],
     )
     db.add(run)
     db.flush()
@@ -371,6 +595,31 @@ def publish(
     return {"run": summary(run), "release": release_service.release_summary(release)}
 
 
+@router.post("/runs/{run_id}/failure")
+def record_failure(
+    dataset_id: UUID,
+    run_id: UUID,
+    body: FailureReport,
+    request: Request,
+    db: DB,
+    user: Admin,
+):
+    """Record a manual GPU interruption or failure without discarding prior checkpoints."""
+    _, run = lookup(db, user, dataset_id, run_id)
+    if run.status != "exported":
+        raise HTTPException(409, "Failures can only be recorded for exported manual handoffs.")
+    parts = [f"failure · {body.reason}"]
+    if body.step is not None:
+        if body.step > run.settings["steps"]:
+            raise HTTPException(422, "Failure step cannot exceed planned steps.")
+        parts.append(f"step {body.step}")
+    if body.notes:
+        parts.append(body.notes)
+    run.events = [*run.events, service.event(user, " · ".join(parts))]
+    audit(db, request, user, "studio.failure", run.id)
+    return summary(run)
+
+
 @router.post("/runs/{run_id}/compare", status_code=202)
 def compare(
     dataset_id: UUID,
@@ -418,6 +667,23 @@ def transition(
             request.app.state.adapter_manager.evict(run_id=str(run.id))
     elif action == "export" and run.status in ("queued", "exported"):
         service.verify(db, studio, run.snapshot["lineage"])
+        # Defense-in-depth: never export non-train, reserved, or non-positive rows.
+        frozen_splits = run.snapshot.get("splits") or {}
+        blocked_qs = {
+            question_key(r["question"])
+            for r in (
+                *frozen_splits.get("validation_examples", []),
+                *frozen_splits.get("auto_test_examples", []),
+            )
+        } | service.locked_keys(studio)
+        for ex in run.snapshot["pack"].get("examples", []):
+            ex_q = question_key(ex.get("question", ""))
+            if (
+                ex.get("example_type", "positive") != "positive"
+                or ex.get("status") != "approved"
+                or ex_q in blocked_qs
+            ):
+                raise HTTPException(409, "Export blocked by split isolation check.")
         if (
             service.digest(run.snapshot["pack"]) != run.digest
             or service.file_digest(service.NOTEBOOK) != run.settings["notebook_sha256"]
@@ -676,6 +942,9 @@ def register(
         or result.adapter_sha256 != hashlib.sha256(weights).hexdigest()
     ):
         raise HTTPException(422, "Result does not match the planned run and supplied adapter.")
+    result_dump = result.model_dump(mode="json")
+    pipeline_service.validate_result_lineage(run=run, result_data=result_dump)
+    parent = run.settings.get("parent_adapter") or pipeline_service.fresh_base_lineage()
     try:
         adapter_store.store_adapter(
             tenant_id=run.tenant_id,
@@ -684,11 +953,13 @@ def register(
             weights=weights,
             expected_sha256=result.adapter_sha256,
             config_bytes=config_bytes,
+            parent_adapter_id=parent.get("id", "fresh_base"),
+            parent_adapter_sha256=parent.get("adapter_sha256"),
             root=request.app.state.settings.adapter_store_dir or None,
         )
     except adapter_store.AdapterStoreError as exc:
         raise HTTPException(422, f"Adapter storage validation failed: {exc}") from exc
-    run.report = result.model_dump(mode="json")
+    run.report = result_dump
     if len(result.losses) == run.settings["steps"]:
         record(db, request, user, run, "candidate")
         studio_ws = db.get(Studio, dataset_id)
@@ -702,10 +973,12 @@ def register(
         if job and request.app.state.settings.enable_inference:
             background.add_task(run_comparison, request.app.state, user.id, job.id)
     else:
+        ckpt_note = f" · ckpt {result.checkpoint_sha256[:12]}" if result.checkpoint_sha256 else ""
         run.events = [
             *run.events,
             service.event(
-                user, f"checkpoint · {len(result.losses)} updates · {result.adapter_sha256}"
+                user,
+                f"checkpoint · {len(result.losses)} updates · {result.adapter_sha256}{ckpt_note}",
             ),
         ]
         audit(db, request, user, "studio.checkpoint", run.id)

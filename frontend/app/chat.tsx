@@ -19,6 +19,155 @@ import {
 import { Sources } from "./documents";
 
 const path = "/api/conversations";
+const FEEDBACK_CATEGORIES = [
+  ["inaccurate_answer", "Inaccurate answer"],
+  ["missing_information", "Missing information"],
+  ["incorrect_citation", "Incorrect citation"],
+  ["incomplete_answer", "Incomplete answer"],
+  ["unsafe_response", "Unsafe response"],
+] as const;
+
+function FeedbackControl({
+  turn,
+  onSaved,
+  onError,
+}: {
+  turn: Turn;
+  onSaved: (fb: NonNullable<Turn["feedback"]>) => void;
+  onError: (msg: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [category, setCategory] = useState(
+    turn.feedback?.category || "inaccurate_answer",
+  );
+  const [reason, setReason] = useState(turn.feedback?.reason || "");
+  const [correction, setCorrection] = useState(turn.feedback?.correction || "");
+  const [busy, setBusy] = useState(false);
+  const [savedNote, setSavedNote] = useState("");
+
+  async function submit(payload: {
+    rating: "up" | "down";
+    category?: string;
+    reason?: string;
+    correction?: string;
+  }) {
+    setBusy(true);
+    setSavedNote("");
+    onError("");
+    try {
+      const res = await api<NonNullable<Turn["feedback"]>>(
+        "/api/messages/" + turn.message_id + "/feedback",
+        payload,
+      );
+      onSaved(res);
+      if (payload.rating === "down") {
+        setOpen(false);
+        setSavedNote("Feedback recorded for administrator review.");
+      }
+    } catch (err) {
+      onError(problem(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="my-3">
+      <div className="flex flex-wrap gap-3 items-center">
+        <button
+          aria-label="Helpful"
+          aria-pressed={turn.feedback?.rating === "up"}
+          disabled={busy}
+          onClick={() => {
+            setOpen(false);
+            submit({ rating: "up" });
+          }}
+        >
+          <ThumbsUp size={16} />
+        </button>
+        <button
+          aria-label="Not helpful"
+          aria-pressed={turn.feedback?.rating === "down"}
+          disabled={busy}
+          onClick={() => setOpen((v) => !v)}
+        >
+          <ThumbsDown size={16} />
+        </button>
+        {turn.feedback?.rating === "down" && turn.feedback.category && (
+          <small>
+            Flagged: {turn.feedback.category.replaceAll("_", " ")}
+          </small>
+        )}
+        {savedNote && <small role="status">{savedNote}</small>}
+      </div>
+      {open && (
+        <form
+          className="mt-2 p-3 border border-gray-200 rounded flex flex-col gap-2 max-w-lg"
+          onSubmit={(e) => {
+            e.preventDefault();
+            submit({
+              rating: "down",
+              category,
+              ...(reason.trim() ? { reason: reason.trim() } : {}),
+              ...(correction.trim() ? { correction: correction.trim() } : {}),
+            });
+          }}
+        >
+          <small>
+            Feedback is reviewed by an administrator before any training use. Do
+            not include personal data or secrets.
+          </small>
+          <label>
+            Issue category
+            <select
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+            >
+              {FEEDBACK_CATEGORIES.map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Reason (optional)
+            <input
+              className="field"
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Explain briefly what went wrong"
+            />
+          </label>
+          <label>
+            Suggested correction (optional)
+            <textarea
+              rows={2}
+              maxLength={1200}
+              value={correction}
+              onChange={(e) => setCorrection(e.target.value)}
+              placeholder="Provide the corrected wording or missing fact"
+            />
+          </label>
+          <div className="flex gap-2">
+            <button className="primary" disabled={busy}>
+              Submit feedback
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => setOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 export function Chat({ shared, id }: { shared: boolean; id?: string }) {
   const [list, set] = useState<Thread[]>([]),
     [error, warn] = useState(""),
@@ -286,35 +435,19 @@ function Conversation({
                 {t.response.helper_calls.length}
               </small>
             </details>
-            <div className="flex gap-3 my-3">
-              {(["up", "down"] as const).map((rating) => (
-                <button
-                  aria-label={rating === "up" ? "Helpful" : "Not helpful"}
-                  aria-pressed={t.feedback?.rating === rating}
-                  key={rating}
-                  onClick={async () => {
-                    try {
-                      await api("/api/messages/" + t.message_id + "/feedback", {
-                        rating,
-                      });
-                      set((old) =>
-                        old.map((row) =>
-                          row === t ? { ...row, feedback: { rating } } : row,
-                        ),
-                      );
-                    } catch (err) {
-                      warn(problem(err));
-                    }
-                  }}
-                >
-                  {rating === "up" ? (
-                    <ThumbsUp size={16} />
-                  ) : (
-                    <ThumbsDown size={16} />
-                  )}
-                </button>
-              ))}
-            </div>
+            <FeedbackControl
+              turn={t}
+              onSaved={(fb) =>
+                set((old) =>
+                  old.map((row) =>
+                    row.message_id === t.message_id
+                      ? { ...row, feedback: fb }
+                      : row,
+                  ),
+                )
+              }
+              onError={(msg) => warn(msg)}
+            />
           </article>
         ))}
         {busy && (

@@ -120,7 +120,11 @@ class RealPeftBackend:
     def generate(self, messages: list[dict], *, max_new_tokens: int = 128) -> str:
         torch = self.torch
         ids = self.tokenizer.apply_chat_template(
-            messages, tokenize=True, add_generation_prompt=True, return_tensors="pt"
+            messages,
+            tokenize=True,
+            return_dict=False,
+            add_generation_prompt=True,
+            return_tensors="pt",
         )
         if ids.shape[1] > 1024:
             raise ValueError("Evidence exceeds the local prompt budget. Narrow the question.")

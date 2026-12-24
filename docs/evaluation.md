@@ -325,3 +325,11 @@ The local run `challenge-20261224-060052` completed 36 generations. The case SHA
 | Negative drafts passing the question guard | 0/4 | 0/4 | 0/4 |
 
 All eight constructed positive controls passed. The guard rejected the unsupported negative drafts. The models did not reliably abstain themselves. Repair counts are diagnostic only. This small synthetic panel uses shared adapters and fixed evidence. It has no independent human grades and cannot establish a customer adapter win. Keep promotion blocked. Reserve this pack from future training and treat it as regression data once inspected.
+
+## Post-integration regression
+
+The paired application runs ending in `065327246181Z` and `065632565681Z` used the prior closed-book run and the same input manifest as `060701784164Z`. Across both arms, all 50 statuses, answer strings and ordered quotes matched the earlier run. Each arm still had 39/40 answerable statuses, 48/50 status matches, 40/40 valid cited responses and zero generator calls. Timing, request IDs and storage IDs were excluded from the comparison.
+
+After correcting the Transformers 5 tokenizer return format, the separate offline `challenge-20261224-065857` run generated 36 drafts. Strict supported positives remained 0/8 base, 2/8 V1 and 0/8 V2. All models had 0/4 literal abstentions and 0/4 negative guard acceptances. Constructed controls passed 8/8. No independent review or training occurred.
+
+Studio now evaluates both manually locked questions and the candidate's frozen test rows. Validation and training rows are excluded. A positive test row checks for the annotated answer excerpt within a returned quote from the expected file checksum. This is an evidence check. A reviewer still assesses whether the answer addresses the question. For split rows use negative for refusal, missing_info for absent evidence and clarification for a follow-up request. The blind form remains size bounded. A large comparison can fail closed and require a smaller evaluation design.

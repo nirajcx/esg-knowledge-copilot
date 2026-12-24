@@ -93,7 +93,12 @@ export type Turn = {
   position: number;
   scope: string;
   latency_ms?: number;
-  feedback: { rating: string } | null;
+  feedback: {
+    rating: string;
+    category?: string | null;
+    reason?: string | null;
+    correction?: string | null;
+  } | null;
 };
 export async function api<T>(
   path: string,

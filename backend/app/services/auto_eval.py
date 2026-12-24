@@ -51,6 +51,30 @@ def _eval_set_digest(questions: list[str | dict]) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def evaluation_questions(studio, run):
+    """Combine the locked manual set with only this candidate's frozen test split."""
+    cases = list(studio.reserved or [])
+    splits = (run.snapshot or {}).get("splits") or {}
+    for row in splits.get("auto_test_examples", []):
+        kind = row.get("example_type", "positive")
+        status = {
+            "positive": "answered",
+            "negative": "refused",
+            "missing_info": "not_found",
+            "clarification": "needs_clarification",
+        }[kind]
+        labels = {
+            "question": row["question"],
+            "category": "split_" + kind,
+            "expected_status": status,
+        }
+        if kind == "positive":
+            # A reference may be a short excerpt inside a full supported sentence.
+            labels.update(expected_evidence=row["answer"], expected_source_sha256=row["sha256"])
+        cases.append(labels)
+    return cases
+
+
 def build_lineage(
     *,
     run: TrainingRun,
@@ -157,7 +181,7 @@ def maybe_create_auto_evaluation(
         ]
         return None
 
-    questions = list(studio.reserved) if studio and studio.reserved else []
+    questions = evaluation_questions(studio, run) if studio else []
     if not questions:
         run.events = [
             *run.events,

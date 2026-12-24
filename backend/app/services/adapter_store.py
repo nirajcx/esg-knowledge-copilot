@@ -46,6 +46,8 @@ class StoredAdapter:
     adapter_sha256: str
     config_sha256: str
     directory: Path
+    parent_adapter_id: str | None = None
+    parent_adapter_sha256: str | None = None
 
 
 def canonical_adapter_config() -> dict:
@@ -142,7 +144,12 @@ def validate_adapter_config(raw: bytes) -> tuple[dict, str]:
     if cfg.get("r") != 8 or cfg.get("lora_alpha") != 16:
         raise AdapterStoreError("Unsupported LoRA rank or alpha", code="adapter_incompatible")
     modules = cfg.get("target_modules")
-    if not isinstance(modules, list) or set(modules) != {"q_proj", "v_proj"} or len(modules) != 2:
+    if (
+        not isinstance(modules, list)
+        or not all(isinstance(m, str) for m in modules)
+        or set(modules) != {"q_proj", "v_proj"}
+        or len(modules) != 2
+    ):
         raise AdapterStoreError("Unsupported LoRA target_modules", code="adapter_incompatible")
     if cfg.get("bias", "none") != "none":
         raise AdapterStoreError("Unsupported LoRA bias setting", code="adapter_incompatible")
@@ -184,6 +191,8 @@ def store_adapter(
     weights: bytes,
     expected_sha256: str,
     config_bytes: bytes | None = None,
+    parent_adapter_id: str | None = None,
+    parent_adapter_sha256: str | None = None,
     root: Path | str | None = None,
 ) -> StoredAdapter:
     """Validate and atomically persist an immutable tenant adapter artifact."""
@@ -206,6 +215,7 @@ def store_adapter(
             dataset_id=d,
             run_id=r,
             expected_sha256=digest,
+            expected_parent_sha256=parent_adapter_sha256,
             root=store_root,
         )
 
@@ -228,6 +238,8 @@ def store_adapter(
             "base_revision": REVISION,
             "adapter_sha256": digest,
             "config_sha256": config_sha,
+            "parent_adapter_id": parent_adapter_id or "fresh_base",
+            "parent_adapter_sha256": parent_adapter_sha256,
             "stored_at": datetime.now(UTC).isoformat(),
         }
         _fsync_write(
@@ -246,6 +258,8 @@ def store_adapter(
         adapter_sha256=digest,
         config_sha256=config_sha,
         directory=target,
+        parent_adapter_id=parent_adapter_id or "fresh_base",
+        parent_adapter_sha256=parent_adapter_sha256,
     )
 
 
@@ -255,6 +269,7 @@ def verify_stored_adapter(
     dataset_id: str | UUID,
     run_id: str | UUID,
     expected_sha256: str,
+    expected_parent_sha256: str | None = None,
     root: Path | str | None = None,
 ) -> StoredAdapter:
     """Re-verify an already-stored adapter before loading it into inference memory."""
@@ -281,6 +296,8 @@ def verify_stored_adapter(
     _validate_weights(weights, digest)
     _, config_sha = validate_adapter_config(config_path.read_bytes())
 
+    manifest_parent_id: str | None = None
+    manifest_parent_sha: str | None = None
     if manifest_path.exists():
         if manifest_path.is_symlink() or not manifest_path.is_file():
             raise AdapterStoreError("Invalid adapter manifest", code="adapter_integrity_failed")
@@ -300,6 +317,12 @@ def verify_stored_adapter(
             or manifest.get("base_revision") != REVISION
         ):
             raise AdapterStoreError("Adapter manifest mismatch", code="adapter_integrity_failed")
+        manifest_parent_id = manifest.get("parent_adapter_id")
+        manifest_parent_sha = manifest.get("parent_adapter_sha256")
+        if expected_parent_sha256 is not None and manifest_parent_sha != expected_parent_sha256:
+            raise AdapterStoreError(
+                "Adapter parent lineage mismatch", code="adapter_integrity_failed"
+            )
 
     return StoredAdapter(
         tenant_id=t,
@@ -308,6 +331,8 @@ def verify_stored_adapter(
         adapter_sha256=digest,
         config_sha256=config_sha,
         directory=target,
+        parent_adapter_id=manifest_parent_id,
+        parent_adapter_sha256=manifest_parent_sha,
     )
 
 

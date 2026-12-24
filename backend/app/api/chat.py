@@ -2,17 +2,18 @@
 
 import json
 import re
+from time import perf_counter
 from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import insert, literal, select
 
 from backend.app.api.auth import DB, User, audit
 from backend.app.api.search import Question
-from backend.app.db.models import SourceFile
+from backend.app.db.models import Account, ChatUsageEvent, SourceFile
 from backend.app.services.answer_checks import verify_answer
 from backend.app.services.calculations import Calculation, CannotAnswer, Result, TableRow, calculate
 from backend.app.services.estimates import estimate_request, join_estimate, missing_evidence
@@ -53,6 +54,7 @@ class Answer(BaseModel):
     answer: str
     request_id: UUID
     model_version: str | None = None
+    used_generator: bool = False
     active_adapter: str | None = None
     serving_mode: Literal[
         "tenant_adapter",
@@ -369,8 +371,11 @@ def grounded(body, request, db, user):
         def _invoke(messages):
             if adapter_key is not None:
                 manager = request.app.state.adapter_manager
-                return manager.generate_tenant(adapter_key, messages, store_root=store_root)
-            return request.app.state.generate(messages)
+                draft = manager.generate_tenant(adapter_key, messages, store_root=store_root)
+            else:
+                draft = request.app.state.generate(messages)
+            request.state.generated_draft = True
+            return draft
 
         result = None
         try:
@@ -439,13 +444,48 @@ def grounded(body, request, db, user):
     )
 
 
-@router.post("/chat")
-def chat(body: Chat, request: Request, db: DB, user: User) -> Answer:
+def run_chat(body: Chat, request: Request, db: DB, user: User) -> Answer:
+    """Internal chat execution without recording a standalone telemetry row."""
     store_root = getattr(request.app.state.settings, "adapter_store_dir", "") or None
     reply = attach_release(
         db, user, body.scope, grounded(body, request, db, user), store_root=store_root
     )
+    reply.used_generator = getattr(request.state, "generated_draft", False)
     audit(db, request, user, f"chat.{reply.mode}.{reply.serving_mode}.{reply.status}")
+    return reply
+
+
+def record_usage(db: DB, user: User, reply: Answer, latency_ms: int) -> None:
+    """Record scalar-only telemetry (zero prompt, answer, or source text)."""
+    used_gen = bool(
+        reply.used_generator
+        or reply.model_version
+        or (reply.serving_mode or "") in ("shared_model", "tenant_adapter", "lora_on_demand")
+    )
+    # Use the same statement snapshot as the RLS check. Revocation during
+    # generation must not turn a safe empty response into a failed INSERT.
+    db.execute(
+        insert(ChatUsageEvent.__table__).from_select(
+            ["tenant_id", "user_id", "status", "serving_mode", "used_generator", "latency_ms"],
+            select(
+                Account.tenant_id,
+                Account.id,
+                literal(reply.status),
+                literal(reply.serving_mode or reply.mode),
+                literal(used_gen),
+                literal(max(0, latency_ms)),
+            ).where(
+                Account.tenant_id == user.tenant_id, Account.id == user.id, Account.active.is_(True)
+            ),
+        )
+    )
+
+
+@router.post("/chat")
+def chat(body: Chat, request: Request, db: DB, user: User) -> Answer:
+    started = perf_counter()
+    reply = run_chat(body, request, db, user)
+    record_usage(db, user, reply, round((perf_counter() - started) * 1000))
     return reply
 
 

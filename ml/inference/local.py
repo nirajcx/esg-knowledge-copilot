@@ -107,7 +107,7 @@ class LocalModel:
     def generate(self, chat):
         torch = self.torch
         ids = self.tokenizer.apply_chat_template(
-            chat, tokenize=True, add_generation_prompt=True, return_tensors="pt"
+            chat, tokenize=True, return_dict=False, add_generation_prompt=True, return_tensors="pt"
         )
         if ids.shape[1] > 1024:
             raise ValueError("Evidence exceeds the local prompt budget. Narrow the question.")

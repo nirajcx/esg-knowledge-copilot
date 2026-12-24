@@ -571,3 +571,101 @@ Some older documents described v2 as planned, omitted current source hashes and 
 **Verification.** Two manual publication tests initially encountered the new conflict because their fixtures also launched local inference. Isolated those workflows with inference disabled during registration and added a measured precedence test that exercises HTTP 409 and subsequent manual grading. Final default suite passed 289 with 25 opt-in skips. Offline PostgreSQL, BGE and Apple MPS passed 313 with one browser skip. The browser scenario passed separately on a temporary production build using ports 8198 and 3198. TypeScript, build, Ruff lint and format and all four static notebook checks passed.
 
 **Evidence and limits.** [Paired runs and fresh synthetic panel](evaluation.md#priority-7--labeled-studio-checks-and-fresh-generator-comparison) showed unchanged API output and only two strict positive passes across the three arms, both V1. No training, publication or human grading occurred. A small AI-authored test, literal checks and synthetic leakage probes cannot establish customer accuracy or independence. Obtain authorized independent tenant evidence before promotion.
+
+## Priority 8A — Automatic tenant dataset preparation in Training Studio
+
+**Issue.** Training Studio previously relied on manual question reservation and put all approved examples into one flat `train` pack with no automatic grouped `train`/`validation`/`test` split, no near-duplicate or source-group leakage clustering, no dataset quality/sufficiency report and no standalone creation or validation for `negative`, `missing_info` or `clarification` examples.
+
+**Diagnosis.** Any automatic split had to preserve existing manually reserved evaluation questions (`studio.reserved`), leave `04_tenant_adapter.ipynb` unchanged (it asserts `answer in quote` and `steps == len(examples) * epochs`), keep RLS/approval/source-lineage guarantees intact and require zero schema migration. Storing frozen split metadata in `training_runs.settings["split"]` (safe aggregates + checksums only) and private split buckets in deferred `training_runs.snapshot["splits"]` satisfies reproducibility and test isolation while remaining 100% compatible with existing snapshots and notebook 04.
+
+**Decision.**
+- Added [dataset_split.py](../backend/app/services/dataset_split.py): deterministic SHA-256-seeded grouped splitting with configurable ratios (`train`/`validation`/`test`, summing to `1.0`) and largest-remainder targeting; Union-Find clustering for `file:<filename>` (across versions), near-duplicate questions (Jaccard with light plural normalization) and shared long positive quotes (`>= 20` chars); exact/near-duplicate rejection against manual reserved and global holdouts; fail-closed post-split self-check; honest `sufficient`/`insufficient`/`legacy` status; and reproducible SHA-256 checksums (`split_manifest_sha256`, `train_sha256`, `train_behavior_sha256`, `validation_sha256`, `auto_test_sha256`, `manual_reserved_sha256`, `source_lineage_sha256`).
+- Extended [studio.py](../backend/app/services/studio.py) and [api/studio.py](../backend/app/api/studio.py) with `example_type` (`positive`, `negative`, `missing_info`, `clarification`), `POST /examples`, `POST /split/preview`, `dataset_report` and `reserved_summary` on Studio overview, optional `split` on `POST /queue` (defaulting to `legacy_all_train` when omitted for backward compatibility), export-time isolation defense-in-depth and source-deletion lineage tracking across all splits.
+- Updated [route.ts](../frontend/app/api/%5B...path%5D/route.ts) and [studio.tsx](../frontend/app/studio.tsx) with **Add behavior example**, preserved reservation summary, split/type preview badges, warnings & rejected panel, configurable split controls with **Preview split**, quality metrics, insufficient-split acknowledgement checkbox and frozen split details in **Runs & versions**.
+
+**Verification.**
+- `ruff check .` and `ruff format --check .` passed on 160 files; default `pytest -q` passed **295 passed, 26 skipped in 2.44s**; `frontend run check && build` passed; static AST/empty-output checks passed on all 4 notebooks; `alembic current` (`0008 (head)`) and `alembic check` showed zero drift.
+- Initial `test_dataset_split.py` run caught `emissions`/`emission` and `meters`/`meter` yielding Jaccard `7/9 = 0.7778 < 0.80`; light plural normalization inside `token_set()` closed that leakage gap.
+- Initial full offline PostgreSQL/BGE/MPS run passed **319/320** (1 skipped `test_web`); the single failure came from module-scoped `platform` reuse after revoking `finance=False` in test 1 and reusing the `finance` dataset in test 2. Fixed with `try/finally` restoration and `dataset(client, admin, "staff")` in test 2; [test_dataset_split.py](../backend/tests/test_dataset_split.py) then passed **7/7 in 1.71s**.
+- Isolated Chrome browser check (`workspace.mjs` via temporary proxy build on ports `8198`/`3198`, leaving preview services on `8000`/`3000` untouched) passed in `1m12s`.
+
+**Limits.** Token Jaccard cannot detect arbitrary semantic paraphrases. Current `04_tenant_adapter.ipynb` requires `answer in quote`, so approved behavior examples (`negative`/`missing_info`/`clarification`) are validated, split and frozen locally rather than exported into notebook 04 weights until a future authorized notebook update supports non-excerpt targets. Single-source datasets honestly remain `insufficient` for 3-way grouped splitting. No model training ran.
+
+**Interview takeaway.** “Good dataset prep fails closed: group every document version, near-duplicate question and copied paragraph before splitting, verify zero leakage after splitting, report small datasets honestly as insufficient and never let test or validation text sneak into a training export.”
+
+## Priority 8B — Tenant training quotas, estimates, durable manual handoff and verified parent lineage
+
+**Issue.** Training Studio previously had no per-tenant concurrency/daily quota checks, no dataset/token/VRAM/time estimate panel with explicit assumptions, no durable failure/interruption recording separated from prior checkpoints, no parent adapter initialization option from our verified shared ESG adapters, and no strict checkpoint-SHA / base-revision / parent-lineage validation on result registration.
+
+**Decision.**
+- Added [training_pipeline.py](../backend/app/services/training_pipeline.py) defining `TRAINING_QUOTAS` (per-dataset, per-tenant, daily, step and token budgets), heuristic token/time/VRAM estimates grounded in measured Colab T4 runs, durable `handoff_summary()` states (`remote_orchestration: false`), and `SHARED_PARENTS` (`shared_sft`, `shared_cpt`) alongside default `fresh_base`. Every shared parent is verified on disk by non-symlink checks, SHA-256, safetensors header layout, base revision and PEFT LoRA config (`r=8`, `lora_alpha=16`, `q_proj`/`v_proj`).
+- Extended [adapter_store.py](../backend/app/services/adapter_store.py) to persist and verify optional `parent_adapter_id` and `parent_adapter_sha256` inside immutable `manifest.json` backward-compatibly.
+- Wired `GET /api/studio/{dataset_id}/pipeline`, `POST /runs/{run_id}/failure`, quota gating (`409`/`429`), parent lineage freezing in `settings["parent_adapter"]`/`run.digest`, and strict `validate_result_lineage()` checks into [api/studio.py](../backend/app/api/studio.py), [studio.py](../backend/app/services/studio.py), [route.ts](../frontend/app/api/%5B...path%5D/route.ts) and [studio.tsx](../frontend/app/studio.tsx).
+- Updated [04_tenant_adapter.ipynb](../ml/notebooks/04_tenant_adapter.ipynb) (`SHA-256: 04be778c90b76995c5151bab9a25d18778abfde9f3c38cf9609a03e1dd006110`) to optionally initialize from a SHA-verified `PARENT_ADAPTER_DIR` while preserving `fresh_base`, keeping all 3 safety switches `False`, recording `checkpoint_sha256` / `resumed_from_checkpoint_sha256` / `parent_adapter_sha256` / `peak_vram_gib`, and verifying lineage on `resume.pt` reload. **No remote GPU orchestration is claimed and no training ran.**
+
+**Verification.**
+- Added [test_training_pipeline.py](../backend/tests/test_training_pipeline.py) covering static notebook safety, corrupted/incompatible/symlinked parent rejection, token/time estimates & oversized detection, manifest parent lineage, invalid checkpoint/parent result rejection, shared-parent queue → checkpoint → manual failure → bad-resume 422 → verified-resume candidate flow, and `429` daily quota enforcement.
+- `ruff check .` and `ruff format --check .` passed (162 files); default `pytest -q` passed **300 passed, 27 skipped in 2.19s**; `frontend run check && build` passed; 4 notebooks passed static structure/empty-output/AST checks; `alembic 0008 (head)` clean with zero drift.
+- `ESG_TEST_POSTGRES=1` across 7 Studio/pipeline/split/release/eval/adapter suites passed **38 passed in 22.99s**.
+- Real local check verified `fresh_base`, `shared_sft` (`a5582a97...2410`) and `shared_cpt` (`41a37417...1a4c`) all pass verification cleanly.
+- Isolated Chrome E2E (`workspace.mjs` on ports `8198`/`3198`, live preview untouched) passed **`CHROME_E2E_8B_PASSED` in `1m12s`**.
+
+**Limits.** Shared-parent execution in updated notebook 04 has static checks only and awaits an authorized free Colab/Kaggle GPU session. Token counts use a conservative heuristic rather than the Qwen tokenizer. Google Colab execution remains manual and operator-authorized.
+
+## Priority 9A — Feedback-to-training review workflow
+
+**Issue.** Chat feedback previously captured only `rating` and an optional free-text `reason` with no UI inputs, no issue categories, no suggested correction field and no administrator review queue to convert vetted feedback safely into editable drafts without exposing private conversations or auto-training on unreviewed input.
+
+**Diagnosis.** `chat_turns` RLS strictly isolates turns to `owner_id = app.actor`, which is right for conversation privacy. To support a tenant- and dataset-scoped admin queue without weakening `chat_turns`, we needed a separate `feedback_reviews` table governed by PostgreSQL RLS checking active admin status and live dataset access group (`staff` vs `finance`), anchored to the most restrictive cited source.
+
+**Decision.**
+- Added migration [0009_feedback_review.py](../backend/alembic/versions/0009_feedback_review.py) adding `chat_turns.feedback_category`/`feedback_correction` and RLS-protected `feedback_reviews` (`SELECT`/`INSERT`/`UPDATE` only, no `DELETE` grant, `ON DELETE CASCADE` on `message_id` for owner deletion hygiene).
+- Extended [conversations.py](../backend/app/api/conversations.py) with the 5 required categories, `correction`, `safe_text()` PII/instruction rejection, most-restrictive source dataset anchoring (`finance` over `staff`), and backward-compatible history serialization.
+- Added [api/feedback.py](../backend/app/api/feedback.py) enforcing tenant isolation, dataset matching (`403`), deleted/changed source blocks (`409`), `rights_confirmed: true`, safety/poisoning checks, exact/near-duplicate reserved overlap checks (`422`), duplicate Studio draft checks (`422`), pending-only insertion, local `provenance` (stripped from exported `snapshot.json` in [dataset_split.py](../backend/app/services/dataset_split.py) and [studio.py](../backend/app/services/studio.py)) and immutable audit actions (`feedback.convert`, `feedback.dismiss`, `feedback.reject_unsafe`).
+- Updated [chat.tsx](../frontend/app/chat.tsx), [studio.tsx](../frontend/app/studio.tsx), [client.ts](../frontend/app/client.ts) and [route.ts](../frontend/app/api/%5B...path%5D/route.ts).
+
+**Verification.**
+- `ruff check .` and `ruff format --check .` passed (165 files); default `pytest -q` passed **300 passed, 33 skipped in 3.22s**; `frontend run check && build` passed.
+- Initial `ESG_TEST_POSTGRES=1` run verified migration `0009` + zero drift (`alembic check`) and **34/34** existing conversation/Studio/split/pipeline tests; fixed module-scoped fixture deduplication and reservation sharing in [test_feedback_review.py](../backend/tests/test_feedback_review.py), after which **6/6 passed in 16.05s**.
+- Isolated Chrome E2E (`workspace.mjs` on ports `8198`/`3198`, live preview untouched) verified thumbs-down form → category/reason/correction → Studio **Feedback** queue → mobile `390px` layout → dismiss (**`CHROME_E2E_9A_PASSED` in `1m12s`**).
+
+**Limits.** Persistent local installations require `uv run --locked alembic upgrade head` for migration `0009`. Converted drafts still require explicit human approval, rights confirmation and evaluation gates before any training or release. No training ran.
+
+## Priority 9B — Administrator analytics dashboard
+
+**Issue.** The dashboard previously showed only personal chat counts (`GET /api/overview`), lacking tenant-wide daily usage trends, active user counts, generator vs deterministic ratios, median/p95 latency, training progress/failure/recovery history, feedback distribution, ingestion failures, date filtering and pagination — while `chat_turns` RLS rightly blocks admins from reading users' raw conversations.
+
+**Diagnosis.** We needed tenant-wide operational visibility **without** weakening `chat_turns` privacy RLS or introducing `SECURITY DEFINER` bypasses.
+
+**Decision.**
+- Added migration [0010_admin_analytics.py](../backend/alembic/versions/0010_admin_analytics.py) creating `chat_usage_events` with **scalar-only telemetry** (zero prompt/answer/source text), `implicit_returning: False` (matching `AuditEvent` so analysts can `INSERT` without `SELECT` privileges!), self-insert RLS and admin-only select RLS, plus a scalar backfill from existing `chat_turns`.
+- Added [api/analytics.py](../backend/app/api/analytics.py) (`GET /api/analytics/admin`) using SQL aggregation (`percentile_cont(0.5/0.95)`, `COUNT(DISTINCT user_id)`, UTC `day` grouping), strict `visible_datasets`/`visible_files` scoping so non-finance admins never see finance ingestion failures or training runs, date-range validation (`<= 366` days), pagination for training runs and ingestion failures, and transparent illustrative cost assumptions from [SCALING.md](../SCALING.md).
+- Built responsive zero-dependency [analytics.tsx](../frontend/app/analytics.tsx) mounted exclusively for admins in [page.tsx](../frontend/app/page.tsx) and allowlisted in [route.ts](../frontend/app/api/%5B...path%5D/route.ts).
+
+**Bugs caught during PostgreSQL testing.**
+- `INSERT INTO chat_usage_events ... RETURNING created_at` failed RLS for non-admin users because `usage_admin_select` blocks analyst reads; adding `{"implicit_returning": False}` on `ChatUsageEvent` resolved it while preserving strict read isolation.
+- Two separate `func.coalesce(FeedbackReview.category, "uncategorized")` objects produced distinct bound parameters `$1`/`$2`, causing PostgreSQL `GroupingError`; reusing one expression resolved it.
+
+**Verification.**
+- `ruff check .` and `ruff format --check .` passed (168 files); default `pytest -q` passed **300 passed, 34 skipped in 2.56s**; `frontend run check && build` passed.
+- `ESG_TEST_POSTGRES=1` (migration `0010` + zero drift via `alembic check`) passed **21 passed, 2 skipped in 21.54s** across [test_admin_analytics.py](../backend/tests/test_admin_analytics.py), `test_feedback_review.py`, `test_conversations.py` and `test_postgres.py`.
+- Isolated Chrome E2E (`workspace.mjs` on ports `8198`/`3198`, live preview untouched) verified admin **Organization analytics**, trend/distribution panels and zero exposure to `contoso.analyst` (**`CHROME_E2E_9B_PASSED` in `1m12s`**).
+
+**Limits.** Apply `uv run --locked alembic upgrade head` on existing persistent installations for revision `0010`. Standalone stateless `/api/chat` requests are not yet recorded into `chat_usage_events`. Costs remain illustrative planning estimates, not billed spend.
+
+## Final evidence-based assignment readiness audit — 24 December 2026
+
+- **Scope:** Verified original DOCX (`c710f845...435a`) and ZIP (`1baa39ed...238c`, 9/9 members) from Downloads against the full codebase after Priorities 7–9B. Full report: [final_submission_audit.md](final_submission_audit.md).
+- **Defects found and fixed:** (1) Stateless `POST /api/chat` did not record `ChatUsageEvent`; split `run_chat()` + `record_usage()` in [chat.py](../backend/app/api/chat.py) and reused in [conversations.py](../backend/app/api/conversations.py) with no double-counting. (2) Removed stale starter-password text and outdated migration counts (`0008`) from [SECURITY.md](../SECURITY.md), removed stale "no customer weights enter serving" wording from [ARCHITECTURE.md](../ARCHITECTURE.md), and synchronized [README.md](../README.md), [TRAINING.md](../TRAINING.md), [assignment_compliance_matrix.md](assignment_compliance_matrix.md), [submission_checklist.md](submission_checklist.md) and [final_project_report.md](final_project_report.md).
+- **Measured verification:** Ruff `168` files clean; default pytest `300 passed, 34 skipped in 2.76s`; full offline Postgres/BGE/MPS `333 passed, 1 skipped in 96.70s` (pre-telemetry fix); post-fix Postgres `test_admin_analytics` + `test_conversations` `6 passed in 2.66s` and `test_tenant_adapters` + `test_grounding` + `test_facts` `50 passed in 10.96s`; isolated Chrome E2E `CHROME_E2E_9B_PASSED` (`1m12s`); `frontend check && build` clean; `49` OpenAPI 3.1.0 paths; `4 notebooks checked OK`; `uv.lock` valid (`72` pkgs); `0` tracked secrets/private files.
+- **Unresolved honest gaps:** Persistent local DB is at `0008` (needs `uv run --locked alembic upgrade head` for `0009–0010`). Live CVE scans unavailable offline (`pip-audit` missing, `npm audit` `ENOTFOUND`). Independent human grades (`0/100`, `0/36`), `AI_USAGE.md` human sign-off, production infra gaps and private artifact delivery remain open. No training, publishing, uploading or Git commits performed.
+
+## Post-Antigravity integration review
+
+The §3.4 D comparison originally used manual reservations alone. Frozen test examples now join all arms under the same digest, with file checksum and reference evidence checks on positive cases. The export had excluded test rows but still contained file names, record identifiers and warnings from all splits. Detailed metadata now stays in the local registry. The preview estimates only the selected training rows. Tenant advisory locks serialize quota checks, and cancellation cannot reset the rolling creation count. Shared parent configuration and weight digests are checked separately. Resume reports claiming a registered checkpoint must match its step and digest when available.
+
+The dashboard previously inferred generation from accepted answers. It now counts generated drafts even when verification falls back to excerpts. An integration test reproduced a failed telemetry insert when access was revoked mid-inference. A conditional insert now checks the live account in the same SQL statement. The review queue withholds stale content and plain positive ratings no longer leave an obsolete issue pending. Dates use an inclusive 366-day limit.
+
+The public dependency scan flagged Accelerate and Transformers in the optional inference group. A scratch environment exposed a change in the Transformers 5 chat template return type. Explicit tensor or token list output restored inference and length checks. The revised lock passed [advisory checks](../SECURITY.md#dependency-review) and the same integration suite. The hosted training environment remains separate.
+
+Final results were 300 default passes with 35 skips, 334 offline integration passes with one browser skip and a separate passing Chrome workflow. Ruff, TypeScript, production build, four static notebook checks, 49 OpenAPI paths and schema revision 0010 were verified. The [paired runs and 36 drafts](evaluation.md#post-integration-regression) show unchanged headline scores. No model was trained or promoted. Independent review, a fresh authorized shared-parent trial and private delivery remain open.

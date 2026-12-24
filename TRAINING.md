@@ -120,7 +120,13 @@ The [50-case paired evaluation](docs/evaluation.md) covers closed-book inference
 
 ## Tenant adapter handoff
 
-[Training Studio](docs/training_studio.md) exports a private reviewed snapshot and [notebook 04](ml/notebooks/04_tenant_adapter.ipynb). Its training switches default to false. A fresh tenant adapter starts from the pinned base and does not overwrite Stage B.
+[Training Studio](docs/training_studio.md) exports a private reviewed snapshot and [notebook 04](ml/notebooks/04_tenant_adapter.ipynb). All three safety switches (`FREE_INTERACTIVE_GPU`, `APPROVED_PRIVATE_HANDOFF`, `RUN_TRAINING`) default to `False`. No remote GPU scheduler exists; Google Colab/Kaggle execution remains manual and operator-authorized.
+
+As of Priority 8B (24 December 2026), notebook 04 (`SHA-256: 7276eb7ed0b21a391298c58e29d276921f85a0e69216d743ebbde2edd44320bd`, statically validated only — not yet executed on a hosted GPU) supports both:
+- **`fresh_base`** (default): trains a fresh rank-8 LoRA on the pinned `Qwen/Qwen2.5-1.5B-Instruct` base (`989aa7980e4cf806f80c7fef2b1adb7bc71aa306`).
+- **Verified shared parent initialization** (`shared_sft` or `shared_cpt`): requires setting `PARENT_ADAPTER_DIR` to the local private parent directory; verifies `adapter_model.safetensors` SHA-256, `base_model_name_or_path`, `revision`, `peft_type="LORA"`, `r=8`, `lora_alpha=16` and `target_modules={"q_proj","v_proj"}` before loading with `is_trainable=True`.
+
+Checkpoints (`resume.pt`) record `base_revision`, `parent_adapter_id` and `parent_adapter_sha256` and refuse to resume on any mismatch. Generated `report.json` files record `checkpoint_sha256`, `resumed_from_step`, `resumed_from_checkpoint_sha256`, `parent_adapter_id`, `parent_adapter_sha256` and `peak_vram_gib`. Local pre-flight verification on 24 December 2026 confirmed all three parent options (`fresh_base`, `shared_sft` `a5582a97...2410`, and `shared_cpt` `41a37417...1a4c`) pass SHA-256, safetensors header, base revision and LoRA config checks. The 23 December 2026 synthetic trial below used the earlier `fresh_base` notebook digest (`977276e2...d10c`) preserved for audit accuracy.
 
 ### Verified synthetic Colab T4 checkpoint-resume trial — 23 December 2026
 
@@ -156,3 +162,7 @@ This proves end-to-end synthetic training, intermediate Studio registration, fre
 Follow the [private v2 preparation and review procedure](docs/sft_v2_plan.md). The original Notebook 03 remains pinned to v1. The downloaded Colab Tesla T4 run `esg-sft-v2-20261224-051448` completed 38 updates in 92.7 seconds. Peak session allocation was 2.86 GiB. The private export is stored under `data/artifacts/sft/`. Local ZIP SHA-256 is `26a5a0c75fc606435a1bc1d2d5143e8bbfebdf0a6d2ec0983bbf529150f48876`. Comparison with the separately printed export digest is pending.
 
 The archive passed CRC, adapter hash, dataset and parent checks. All 1,089,536 adapter values were finite. The Colab report records validation loss of 0.569928 before adaptation and 0.468759 after adaptation and reload. The six paired diagnostics show unchanged exact matches (0/6) and citation set matches (2/6). Empty citation sets count as matches. Keep the candidate offline pending independent evaluation. The separate recovery checkpoint is optional for inference and is absent from this ZIP.
+
+## Local inference environment after integration review
+
+The hosted training versions above describe the original runs. The reviewed Apple Silicon inference group now uses Transformers 5.27.1, Accelerate 1.16.0 and PEFT 0.22.0. See the [offline regression](docs/evaluation.md#post-integration-regression). No hosted run has verified the revised notebook 04 with a shared parent. The earlier checkpoint recovery result applies to the earlier notebook only.

@@ -30,7 +30,12 @@ from backend.app.db.models import (
 )
 from backend.app.services import adapter_store, retrieval
 from backend.app.services.answer_checks import verify_answer
-from backend.app.services.auto_eval import MAX_EVAL_ATTEMPTS, _code_version, _eval_set_digest
+from backend.app.services.auto_eval import (
+    MAX_EVAL_ATTEMPTS,
+    _code_version,
+    _eval_set_digest,
+    evaluation_questions,
+)
 from backend.app.services.eval_cases import summarize
 from backend.app.services.query_guard import blocked
 from backend.app.services.releases import lineage_status
@@ -68,7 +73,10 @@ def _inputs(db, ev, root):
     if not run or run.status != "candidate" or (rel.run_id if rel else None) != ev.baseline_run_id:
         raise ComparisonError("stale_release")
     studio = db.get(Studio, ev.dataset_id)
-    if not studio or _eval_set_digest(studio.reserved) != ev.independent_set_sha256:
+    if (
+        not studio
+        or _eval_set_digest(evaluation_questions(studio, run)) != ev.independent_set_sha256
+    ):
         raise ComparisonError("changed_questions")
     arms = {"base": None}
     if ev.baseline_run_id:

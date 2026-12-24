@@ -1,6 +1,6 @@
 # ESG Knowledge Copilot
 
-A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and private conversation history with checked sources, short follow-ups and feedback. The Next.js workspace includes sign-in, dashboard, document management and chat. The [Training Studio](docs/training_studio.md) supports admin review, versioned handoff and local result registration. Verified published tenant adapters can be loaded on demand on supported local Apple Silicon hardware. Training requires an interactive notebook. See the [current assignment audit](docs/priority_6_audit.md). See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
+A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and private conversation history with checked sources, short follow-ups and feedback. The Next.js workspace includes sign-in, dashboard, document management and chat. The [Training Studio](docs/training_studio.md) supports admin review, versioned handoff and local result registration. Verified published tenant adapters can be loaded on demand on supported local Apple Silicon hardware. Training requires an interactive notebook. See the [final submission readiness audit](docs/final_submission_audit.md) for the latest requirement-by-requirement verification across Priorities 1–9B, measured test results and remaining manual items. See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
 
 See the [problems and answers register](problems_and_ans.md) for the 16-case investigation. Read the [engineering log and interview walkthrough](docs/engineering-log.md) for the problems encountered, design decisions, measured improvements and remaining submission gaps.
 
@@ -89,11 +89,11 @@ See the [security review](SECURITY.md) for trust boundaries, current controls an
 
 ## Submission status
 
-**Finished.** Migration 0007 supports scoped soft deletion. Training Studio supports reviewed exports, result registration, blinded A/B grading, publication and rollback. Use the [Studio guide](docs/training_studio.md) for pack fields and blockers.
+**Finished.** Migrations through `0010` add scoped soft deletion (`0007`), durable evaluation execution (`0008`), structured feedback-to-draft review (`0009`) and scalar-only admin analytics (`0010`). Training Studio supports deterministic grouped splitting with leakage checks, `negative`/`missing_info`/`clarification` behavior examples, training quotas, token/time/VRAM estimates, verified shared-parent adapter lineage (`fresh_base`/`shared_sft`/`shared_cpt`), durable manual GPU handoff & failure recovery, blinded A/B grading, publication and rollback. The API exposes **49 OpenAPI 3.1.0 paths**. Use the [Studio guide](docs/training_studio.md) for workflows and blockers.
 
 **Synthetic test coverage.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer and persists verified adapter weights in the local immutable store (`data/tenant_adapters/`). When inference is enabled and the artifact verifies, `serving_mode` reports `lora_on_demand` / `tenant_adapter`; otherwise it reports `registry_only_extractive` or `fallback_extractive` with `fallback_reason`. Only accepted generated text receives a generator `model_version`.
 
-**Missing.** Independent human grading on the blinded forms, [hosted multi-tenant capacity validation](SCALING.md), unattended restart recovery and structured evaluation labels and physical data purge remain open.
+**Missing.** Independent human grading on the blinded forms, recurring dependency scanning, [hosted multi-tenant capacity validation](SCALING.md), unattended GPU orchestration/scheduling (kept manual by project constraint), and physical blob purge remain open. Upgrade older databases with `uv run --locked alembic upgrade head`. Behavior examples are reviewed locally and excluded from the current GPU export. See the [security review](SECURITY.md) for dependency checks.
 
 ### Release API examples
 
@@ -110,4 +110,4 @@ Only authorized admins can mutate releases or delete sources. Deletion hides pas
 
 ### Automatic candidate comparison
 
-Apply migration 0008 and enable offline inference before registering a candidate. See the [Studio runner guide](docs/training_studio.md#run-automatic-comparisons-locally) for setup, retry and grading. The API compares the unadapted base, current release if present and candidate on the same dataset evidence. Publication still requires review.
+Apply migrations through 0010 and enable offline inference before registering a candidate. See the [Studio runner guide](docs/training_studio.md#run-automatic-comparisons-locally) for setup, retry and grading. The API compares the unadapted base, current release if present and candidate on the same dataset evidence. Publication still requires review.

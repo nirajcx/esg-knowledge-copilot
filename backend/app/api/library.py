@@ -360,7 +360,10 @@ def overview(request: Request, db: DB, user: User) -> Overview:
         .filter(Turn.response["status"].astext == "needs_clarification")
         .label("needs_clarification"),
         func.count(Turn.id)
-        .filter(Turn.response["mode"].astext == "model")
+        .filter(
+            (Turn.response["mode"].astext == "model")
+            | (Turn.response["used_generator"].astext == "true")
+        )
         .label("generator_calls"),
         func.count(Turn.id)
         .filter(func.date_trunc("day", Turn.created_at) == func.date_trunc("day", func.now()))

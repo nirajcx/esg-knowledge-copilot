@@ -8,6 +8,7 @@ import {
   FlaskConical,
   History,
   LockKeyhole,
+  MessageSquareWarning,
   RefreshCw,
   SlidersHorizontal,
   Upload,
@@ -79,15 +80,212 @@ function EvaluationBreakdown({
 type Example = {
   review?: { time: string };
   id: string;
-  filename: string;
-  version: number;
+  file_id?: string | null;
+  filename: string | null;
+  version: number | null;
   page: number | null;
   sheet: string | null;
   row: number | null;
   question: string;
   answer: string;
   quote: string;
+  example_type?: "positive" | "negative" | "missing_info" | "clarification";
   status: string;
+};
+type SplitConfig = {
+  mode: "auto_split" | "legacy_all_train";
+  seed: number;
+  train_ratio: number;
+  val_ratio: number;
+  test_ratio: number;
+  near_dup_threshold: number;
+  allow_insufficient?: boolean;
+};
+type DatasetReport = {
+  mode: "auto_split" | "legacy_all_train";
+  seed: number;
+  target_ratios: { train: number; validation: number; test: number };
+  actual_ratios: { train: number; validation: number; test: number };
+  near_dup_threshold: number;
+  counts: {
+    train: number;
+    train_positive: number;
+    train_behavior: number;
+    validation: number;
+    auto_test: number;
+    manual_reserved: number;
+    effective_test: number;
+    eligible_approved: number;
+  };
+  checksums: Record<string, string>;
+  leakage_checks: {
+    passed: boolean;
+    normalized_question_overlap: number;
+    near_duplicate_overlap: number;
+    source_group_overlap: number;
+    shared_quote_overlap: number;
+    duplicate_id_overlap: number;
+    reserved_overlap: number;
+  };
+  sufficiency: {
+    status: "sufficient" | "insufficient" | "legacy";
+    sufficient: boolean;
+    can_queue_legacy: boolean;
+    reasons: { code: string; message: string }[];
+  };
+  quality_metrics: {
+    total_examples: number;
+    approved_examples: number;
+    pending_examples: number;
+    rejected_examples: number;
+    rejected_leakage_count: number;
+    unique_sources: number;
+    unique_source_groups: number;
+    unique_total_groups: number;
+    connected_components: number;
+    near_duplicate_pairs_grouped: number;
+    shared_quote_pairs_grouped: number;
+    by_type: Record<string, number>;
+    by_split_and_type: Record<string, Record<string, number>>;
+    citation_grounded_count: number;
+    avg_question_chars: number;
+    avg_answer_chars: number;
+  };
+  warnings: {
+    code: string;
+    message: string;
+    example_id?: string;
+    similarity?: number;
+  }[];
+  warnings_total: number;
+  rejected_examples: {
+    id: string;
+    example_type: string;
+    reason: string;
+    detail?: string;
+    similarity?: number;
+  }[];
+  rejected_total: number;
+  source_lineage: {
+    file_id: string;
+    filename: string;
+    version: number;
+    sha256: string;
+  }[];
+  source_lineage_total: number;
+  notebook_04_export: {
+    included_train_positive: number;
+    excluded_train_behavior: number;
+    excluded_validation: number;
+    excluded_auto_test: number;
+    excluded_manual_reserved: number;
+  };
+  assignments?: {
+    id: string;
+    split: "train" | "validation" | "test";
+    example_type: string;
+    source_group: string;
+    exported_to_notebook_04: boolean;
+  }[];
+};
+type ReservedSummary = {
+  count: number;
+  by_status: Record<string, number>;
+  by_category: Record<string, number>;
+  sha256: string;
+};
+type ParentAdapterOption = {
+  id: "fresh_base" | "shared_sft" | "shared_cpt";
+  label: string;
+  version: string;
+  base_model: string;
+  base_revision: string;
+  adapter_sha256: string | null;
+  config_sha256: string | null;
+  architecture: {
+    peft_type: string;
+    task_type: string;
+    r: number;
+    lora_alpha: number;
+    target_modules: string[];
+    quantization: string;
+  };
+  available: boolean;
+  verified: boolean;
+  reason: string | null;
+  recommended_for: string;
+};
+type EligibilityCheck = {
+  code: string;
+  ok: boolean;
+  current: number;
+  limit: number;
+  message: string;
+  action: string;
+};
+type PipelineInfo = {
+  remote_orchestration: boolean;
+  parent_adapters: ParentAdapterOption[];
+  eligibility: {
+    eligible: boolean;
+    usage: {
+      open_handoffs_dataset: number;
+      open_handoffs_tenant: number;
+      daily_runs_tenant: number;
+    };
+    estimate: {
+      preset: string;
+      epochs: number;
+      learning_rate: number;
+      examples: number;
+      planned_steps: number;
+      dataset_chars: number;
+      dataset_bytes: number;
+      token_estimator: string;
+      est_prompt_tokens_per_epoch: number;
+      est_answer_tokens_per_epoch: number;
+      est_total_tokens_per_epoch: number;
+      est_total_tokens_all_epochs: number;
+      est_avg_tokens_per_sample: number;
+      est_max_tokens_per_sample: number;
+      oversized_samples: number;
+      max_length_limit: number;
+      t4_seconds_estimate: number;
+      t4_seconds_range: [number, number];
+      l4_seconds_estimate_illustrative: number;
+      peak_vram_gib_reference: number;
+      min_free_vram_gib: number;
+      min_compute_capability: string;
+      planned_cost_label: string;
+      assumptions: string[];
+    };
+    checks: EligibilityCheck[];
+  };
+  failure_reasons: string[];
+};
+type HandoffSummary = {
+  state: string;
+  remote_orchestration: boolean;
+  manual_provider: string;
+  parent_adapter: {
+    id: string;
+    label: string;
+    version: string;
+    base_model: string;
+    base_revision: string;
+    adapter_sha256: string | null;
+  };
+  last_step: number;
+  planned_steps: number;
+  progress_pct: number;
+  checkpoints_recorded: number;
+  last_checkpoint_sha256: string | null;
+  last_checkpoint_at: string | null;
+  resumed_from_step: number | null;
+  last_failure_reason: string | null;
+  last_failure_time: string | null;
+  export_count: number;
+  recovery_available: boolean;
 };
 type Run = {
   id: string;
@@ -106,7 +304,10 @@ type Run = {
     examples: number;
     provider: string;
     notebook_sha256: string;
+    split?: DatasetReport;
+    parent_adapter?: HandoffSummary["parent_adapter"];
   };
+  handoff?: HandoffSummary;
   events: { action: string; time: string; actor: string }[];
   report: null | {
     adapter_sha256: string;
@@ -116,6 +317,9 @@ type Run = {
     eval_loss?: number | null;
     peak_vram_gib?: number | null;
     resumed_from_step?: number | null;
+    parent_adapter_id?: string | null;
+    parent_adapter_sha256?: string | null;
+    checkpoint_sha256?: string | null;
   };
   evaluation?: null | EvaluationResult;
   lineage?: {
@@ -229,6 +433,8 @@ type ReleaseInfo = {
 type State = {
   revision: number;
   reserved: number;
+  reserved_summary?: ReservedSummary | null;
+  dataset_report?: DatasetReport | null;
   examples: Example[];
   release?: ReleaseInfo | null;
   runs: Run[];
@@ -238,6 +444,7 @@ const steps = [
   ["Review", FileCheck2],
   ["Configure", SlidersHorizontal],
   ["Runs & versions", History],
+  ["Feedback", MessageSquareWarning],
 ] as const;
 type Mutate = (
   suffix: string,
@@ -373,6 +580,9 @@ function Project({ group }: { group: Dataset }) {
   const approved = state?.examples.filter((r) => r.status === "approved") || [];
   const open = state?.runs.some((r) =>
     ["queued", "exported"].includes(r.status),
+  );
+  const splitMap = new Map(
+    (state?.dataset_report?.assignments || []).map((a) => [a.id, a]),
   );
   return (
     <>
@@ -535,6 +745,12 @@ function Project({ group }: { group: Dataset }) {
                       <LockKeyhole size={15} />
                       {state.reserved} test{" "}
                       {state.reserved === 1 ? "question" : "questions"} locked
+                      {state.reserved_summary && (
+                        <small>
+                          (preserved ·{" "}
+                          {state.reserved_summary.sha256.slice(0, 12)})
+                        </small>
+                      )}
                     </p>
                     {!source ? (
                       <a href={"#documents/" + group.id} className="secondary">
@@ -596,7 +812,9 @@ function Project({ group }: { group: Dataset }) {
                             <p>
                               Include question, answer, source_file, quote and
                               page. For tables replace page with sheet and row.
-                              The answer must occur in the exact quote.
+                              Optional example_type: positive, negative,
+                              missing_info, clarification. Positive answers must
+                              occur in the exact quote.
                             </p>
                           </details>
                           <input
@@ -611,6 +829,10 @@ function Project({ group }: { group: Dataset }) {
                             Import pairs
                           </button>
                         </form>
+                        <AddBehaviorExample
+                          files={files}
+                          mutate={mutate}
+                        />
                       </>
                     )}
                   </>
@@ -642,6 +864,46 @@ function Project({ group }: { group: Dataset }) {
                     }
                   </b>
                 </div>
+                {state.dataset_report && (
+                  <>
+                    <div className="row">
+                      Split readiness{" "}
+                      <span
+                        className={
+                          "badge " +
+                          (state.dataset_report.sufficiency.sufficient
+                            ? "ready"
+                            : "failed")
+                        }
+                      >
+                        {state.dataset_report.sufficiency.status}
+                      </span>
+                    </div>
+                    <div className="row">
+                      Auto split (train / val / test){" "}
+                      <b>
+                        {state.dataset_report.counts.train} /{" "}
+                        {state.dataset_report.counts.validation} /{" "}
+                        {state.dataset_report.counts.auto_test}
+                      </b>
+                    </div>
+                    <div className="row">
+                      Manual reserved test{" "}
+                      <b>{state.dataset_report.counts.manual_reserved}</b>
+                    </div>
+                    <div className="row">
+                      Behavior examples{" "}
+                      <b>
+                        {(state.dataset_report.quality_metrics.by_type
+                          .negative || 0) +
+                          (state.dataset_report.quality_metrics.by_type
+                            .missing_info || 0) +
+                          (state.dataset_report.quality_metrics.by_type
+                            .clarification || 0)}
+                      </b>
+                    </div>
+                  </>
+                )}
                 <button className="secondary" onClick={() => change(1)}>
                   Review examples <ArrowRight size={16} />
                 </button>
@@ -671,18 +933,26 @@ function Project({ group }: { group: Dataset }) {
                 <Review
                   key={row.id + (row.review?.time || "")}
                   row={row}
+                  assignment={splitMap.get(row.id)}
                   revision={state.revision}
                   mutate={mutate}
                 />
               ))}
+              {state.dataset_report &&
+                (state.dataset_report.warnings_total > 0 ||
+                  state.dataset_report.rejected_total > 0) && (
+                  <SplitIssuesPanel report={state.dataset_report} />
+                )}
             </>
           )}
           {step === 2 && (
             <Configure
+              basePath={base}
               group={group}
               revision={state.revision}
               open={!!open}
               count={approved.length}
+              initialReport={state.dataset_report || null}
               mutate={mutate}
             />
           )}
@@ -739,24 +1009,723 @@ function Project({ group }: { group: Dataset }) {
               ))}{" "}
             </>
           )}
+          {step === 4 && (
+            <FeedbackQueue
+              group={group}
+              files={files}
+              reservedCount={state.reserved}
+              onConverted={() => {
+                perform(load);
+                go(1);
+                tell("Converted into a pending Studio draft for explicit review.");
+              }}
+            />
+          )}
         </fieldset>
       )}
     </>
   );
 }
 
+type FeedbackItem = {
+  id: string;
+  dataset_id: string | null;
+  dataset_name: string | null;
+  access_group: string | null;
+  source_file_id: string | null;
+  source_passage_id: string | null;
+  source_location: {
+    filename?: string | null;
+    version?: number | null;
+    page?: number | null;
+    sheet?: string | null;
+    row?: number | null;
+  } | null;
+  source_status: "intact" | "deleted" | "changed" | "none";
+  question: string;
+  assistant_answer: string;
+  rating: string;
+  category: string | null;
+  reason: string | null;
+  correction: string | null;
+  status: "pending" | "converted" | "dismissed" | "rejected_unsafe";
+  converted_dataset_id: string | null;
+  converted_example_id: string | null;
+  review_note: string | null;
+  reviewed_at: string | null;
+  created_at: string | null;
+};
+
+function FeedbackQueue({
+  group,
+  files,
+  reservedCount,
+  onConverted,
+}: {
+  group: Dataset;
+  files: Job[];
+  reservedCount: number;
+  onConverted: () => void;
+}) {
+  const [items, setItems] = useState<FeedbackItem[]>([]);
+  const [statusFilter, setStatusFilter] = useState<
+    "pending" | "converted" | "dismissed" | "rejected_unsafe" | "all"
+  >("pending");
+  const [categoryFilter, setCategoryFilter] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [note, setNote] = useState("");
+  const [activeId, setActiveId] = useState<string | null>(null);
+
+  async function refresh() {
+    setBusy(true);
+    setErr("");
+    try {
+      const qs = new URLSearchParams({ status: statusFilter });
+      if (categoryFilter) qs.set("category", categoryFilter);
+      const rows = await api<FeedbackItem[]>(`/api/feedback?${qs.toString()}`);
+      setItems(rows);
+    } catch (e) {
+      setErr(problem(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  useEffect(() => {
+    refresh();
+  }, [statusFilter, categoryFilter, group.id]);
+
+  return (
+    <section className="panel">
+      <header>
+        <div>
+          <h3>Feedback review queue</h3>
+          <p>
+            Feedback never trains models automatically. Converting creates a{" "}
+            <strong>pending</strong> draft in {group.name} Studio requiring
+            explicit human approval and training rights confirmation.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={refresh}
+        >
+          <RefreshCw size={15} />
+          Refresh
+        </button>
+      </header>
+      <div className="flex flex-wrap gap-3 mb-4">
+        <label>
+          Status
+          <select
+            value={statusFilter}
+            onChange={(e) =>
+              setStatusFilter(e.target.value as typeof statusFilter)
+            }
+          >
+            <option value="pending">Pending review</option>
+            <option value="converted">Converted to draft</option>
+            <option value="dismissed">Dismissed</option>
+            <option value="rejected_unsafe">Rejected unsafe</option>
+            <option value="all">All</option>
+          </select>
+        </label>
+        <label>
+          Category
+          <select
+            value={categoryFilter}
+            onChange={(e) => setCategoryFilter(e.target.value)}
+          >
+            <option value="">All categories</option>
+            <option value="inaccurate_answer">Inaccurate answer</option>
+            <option value="missing_information">Missing information</option>
+            <option value="incorrect_citation">Incorrect citation</option>
+            <option value="incomplete_answer">Incomplete answer</option>
+            <option value="unsafe_response">Unsafe response</option>
+          </select>
+        </label>
+      </div>
+      {err && <p role="alert">{err}</p>}
+      {note && <p role="status">{note}</p>}
+      {!items.length && !busy && (
+        <p>No feedback items match the current filter.</p>
+      )}
+      {items.map((item) => {
+        const wrongDataset =
+          item.dataset_id != null && item.dataset_id !== group.id;
+        const sourceBlocked =
+          item.source_status === "deleted" || item.source_status === "changed";
+        return (
+          <div
+            key={item.id}
+            className="border-t border-gray-200 pt-4 mt-4 flex flex-col gap-2"
+          >
+            <div className="flex flex-wrap gap-2 items-center">
+              <span className="badge">{item.status.replaceAll("_", " ")}</span>
+              {item.category && (
+                <span className="badge">
+                  {item.category.replaceAll("_", " ")}
+                </span>
+              )}
+              <span
+                className={
+                  "badge " +
+                  (item.source_status === "intact"
+                    ? "ready"
+                    : sourceBlocked
+                      ? "failed"
+                      : "")
+                }
+              >
+                source: {item.source_status}
+              </span>
+              {item.dataset_name && (
+                <small>Dataset: {item.dataset_name}</small>
+              )}
+              {item.created_at && (
+                <small>{new Date(item.created_at).toLocaleString()}</small>
+              )}
+            </div>
+            <p>
+              <strong>Question:</strong> {item.question}
+            </p>
+            <small>Assistant reply: {item.assistant_answer}</small>
+            {item.reason && <small>User reason: {item.reason}</small>}
+            {item.correction && (
+              <small>Suggested correction: {item.correction}</small>
+            )}
+            {item.review_note && (
+              <small>Admin note: {item.review_note}</small>
+            )}
+            {wrongDataset && (
+              <small>
+                Switch Training dataset selector to {item.dataset_name} to
+                convert within its original boundary.
+              </small>
+            )}
+            {sourceBlocked && (
+              <small role="alert">
+                Original source document is {item.source_status}; conversion is
+                blocked.
+              </small>
+            )}
+            {item.status === "pending" && (
+              <div className="flex flex-wrap gap-2 mt-1">
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={
+                    busy ||
+                    sourceBlocked ||
+                    wrongDataset ||
+                    item.question === "[Withheld]" ||
+                    !reservedCount
+                  }
+                  onClick={() =>
+                    setActiveId(activeId === item.id ? null : item.id)
+                  }
+                >
+                  {activeId === item.id
+                    ? "Close draft form"
+                    : "Convert to draft"}
+                </button>
+                <button
+                  type="button"
+                  className="secondary"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setErr("");
+                    try {
+                      await api(`/api/feedback/${item.id}/dismiss`, {
+                        review_note: "Dismissed after admin review.",
+                      });
+                      setNote("Feedback dismissed.");
+                      await refresh();
+                    } catch (e) {
+                      setErr(problem(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Dismiss
+                </button>
+                <button
+                  type="button"
+                  className="text-red-800"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    setErr("");
+                    try {
+                      await api(`/api/feedback/${item.id}/reject`, {
+                        review_note: "Rejected as unsafe or poisoning attempt.",
+                      });
+                      setNote("Feedback rejected as unsafe.");
+                      await refresh();
+                    } catch (e) {
+                      setErr(problem(e));
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                >
+                  Reject unsafe
+                </button>
+              </div>
+            )}
+            {activeId === item.id && (
+              <ConvertFeedbackForm
+                item={item}
+                group={group}
+                files={files}
+                onDone={() => {
+                  setActiveId(null);
+                  onConverted();
+                }}
+                onError={(m) => setErr(m)}
+              />
+            )}
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+function ConvertFeedbackForm({
+  item,
+  group,
+  files,
+  onDone,
+  onError,
+}: {
+  item: FeedbackItem;
+  group: Dataset;
+  files: Job[];
+  onDone: () => void;
+  onError: (msg: string) => void;
+}) {
+  const defaultType =
+    item.category === "missing_information"
+      ? "missing_info"
+      : item.category === "unsafe_response"
+        ? "negative"
+        : "positive";
+  const [exampleType, setType] = useState<
+    "positive" | "negative" | "missing_info" | "clarification"
+  >(defaultType);
+  const [question, setQuestion] = useState(item.question);
+  const [answer, setAnswer] = useState(item.correction || "");
+  const [fileId, setFileId] = useState(
+    item.source_file_id || (defaultType === "positive" ? files[0]?.id || "" : ""),
+  );
+  const [quote, setQuote] = useState("");
+  const [reviewNote, setReviewNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <form
+      className="mt-2 p-3 border border-gray-200 rounded flex flex-col gap-2 max-w-xl"
+      onSubmit={async (e) => {
+        e.preventDefault();
+        setBusy(true);
+        onError("");
+        try {
+          await api(`/api/feedback/${item.id}/convert`, {
+            dataset_id: group.id,
+            example_type: exampleType,
+            question,
+            answer,
+            ...(fileId ? { file_id: fileId, quote } : {}),
+            ...(reviewNote.trim() ? { review_note: reviewNote.trim() } : {}),
+            rights_confirmed: true,
+          });
+          onDone();
+        } catch (err) {
+          onError(problem(err));
+        } finally {
+          setBusy(false);
+        }
+      }}
+    >
+      <label>
+        Draft type
+        <select
+          value={exampleType}
+          onChange={(e) => setType(e.target.value as typeof exampleType)}
+        >
+          <option value="positive">Positive (source-backed exact quote)</option>
+          <option value="missing_info">Missing information</option>
+          <option value="negative">Negative / refusal</option>
+          <option value="clarification">Clarification</option>
+        </select>
+      </label>
+      <label>
+        Editable question
+        <textarea
+          required
+          rows={2}
+          maxLength={800}
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+        />
+      </label>
+      <label>
+        Editable answer / expected behavior
+        <textarea
+          required
+          rows={2}
+          maxLength={1200}
+          value={answer}
+          onChange={(e) => setAnswer(e.target.value)}
+        />
+      </label>
+      <label>
+        Authorized source file
+        <select
+          value={fileId}
+          required={exampleType === "positive"}
+          onChange={(e) => setFileId(e.target.value)}
+        >
+          <option value="">
+            {exampleType === "positive"
+              ? "Select a ready source file"
+              : "None (unanchored behavior draft)"}
+          </option>
+          {files.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.filename} · v{f.version}
+            </option>
+          ))}
+        </select>
+      </label>
+      {fileId && (
+        <label>
+          Exact quote from selected source
+          <textarea
+            required
+            rows={2}
+            maxLength={1200}
+            value={quote}
+            onChange={(e) => setQuote(e.target.value)}
+          />
+        </label>
+      )}
+      <label>
+        Reviewer note (optional)
+        <input
+          className="field"
+          maxLength={300}
+          value={reviewNote}
+          onChange={(e) => setReviewNote(e.target.value)}
+        />
+      </label>
+      <label className="flex gap-2 items-start">
+        <input type="checkbox" required />I confirm permissions and training
+        rights to turn this feedback into a pending draft for human approval.
+      </label>
+      <button className="primary" disabled={busy}>
+        Create pending draft
+      </button>
+    </form>
+  );
+}
+
+function AddBehaviorExample({
+  files,
+  mutate,
+}: {
+  files: Job[];
+  mutate: Mutate;
+}) {
+  const [exampleType, setType] = useState<
+    "negative" | "missing_info" | "clarification"
+  >("missing_info");
+  const [question, setQuestion] = useState("");
+  const [answer, setAnswer] = useState("");
+  const [fileId, setFileId] = useState("");
+  const [quote, setQuote] = useState("");
+  return (
+    <form
+      className="border-t border-gray-200 mt-6 pt-5"
+      onSubmit={(e) => {
+        e.preventDefault();
+        mutate(
+          "/examples",
+          {
+            example_type: exampleType,
+            question,
+            answer,
+            ...(fileId ? { file_id: fileId, quote } : {}),
+          },
+          "Behavior example added for review.",
+          1,
+        ).then(() => {
+          setQuestion("");
+          setAnswer("");
+          setQuote("");
+        });
+      }}
+    >
+      <h3>Add behavior example</h3>
+      <p>
+        Create negative (refusal/abstention), missing-information or
+        clarification examples. Behavior examples are validated separately and
+        frozen locally.
+      </p>
+      <label>
+        Example type
+        <select
+          value={exampleType}
+          onChange={(e) =>
+            setType(
+              e.target.value as "negative" | "missing_info" | "clarification",
+            )
+          }
+        >
+          <option value="missing_info">Missing information</option>
+          <option value="negative">Negative / refusal</option>
+          <option value="clarification">Clarification</option>
+        </select>
+      </label>
+      <label>
+        Behavior question
+        <textarea
+          required
+          rows={2}
+          maxLength={800}
+          value={question}
+          onChange={(e) => setQuestion(e.target.value)}
+          placeholder="Ask an out-of-scope, missing-data or ambiguous question"
+        />
+      </label>
+      <label>
+        Expected behavior response
+        <textarea
+          required
+          rows={2}
+          maxLength={1200}
+          value={answer}
+          onChange={(e) => setAnswer(e.target.value)}
+          placeholder={
+            exampleType === "clarification"
+              ? "Which facility and month should I use?"
+              : exampleType === "negative"
+                ? "I cannot disclose private credentials or answer unrelated requests."
+                : "I could not find that reporting value in the available documents."
+          }
+        />
+      </label>
+      <label>
+        Optional source file (for grounded near-match)
+        <select value={fileId} onChange={(e) => setFileId(e.target.value)}>
+          <option value="">None (unanchored behavior example)</option>
+          {files.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.filename} · v{f.version}
+            </option>
+          ))}
+        </select>
+      </label>
+      {fileId && (
+        <label>
+          Exact quote from selected source
+          <textarea
+            required
+            rows={2}
+            maxLength={1200}
+            value={quote}
+            onChange={(e) => setQuote(e.target.value)}
+          />
+        </label>
+      )}
+      <button className="secondary">Add behavior example</button>
+    </form>
+  );
+}
+
+function SplitIssuesPanel({ report }: { report: DatasetReport }) {
+  return (
+    <section className="panel mb-4">
+      <h3>Dataset warnings &amp; rejected examples</h3>
+      {report.warnings_total > 0 && (
+        <details open>
+          <summary>Overlap &amp; quality warnings ({report.warnings_total})</summary>
+          {report.warnings.map((w, i) => (
+            <small key={i}>
+              {w.code} — {w.message}
+              {w.similarity != null ? ` (similarity ${w.similarity})` : ""}
+            </small>
+          ))}
+        </details>
+      )}
+      {report.rejected_total > 0 && (
+        <details open className="mt-2">
+          <summary>Rejected / excluded examples ({report.rejected_total})</summary>
+          {report.rejected_examples.map((r, i) => (
+            <small key={i}>
+              {r.id.slice(0, 8)} · {r.example_type} · {r.reason}
+              {r.detail ? ` (${r.detail})` : ""}
+              {r.similarity != null ? ` · similarity ${r.similarity}` : ""}
+            </small>
+          ))}
+        </details>
+      )}
+    </section>
+  );
+}
+
+function SplitReportCard({ report }: { report: DatasetReport }) {
+  const m = report.quality_metrics;
+  return (
+    <div className="mt-4 border-t border-gray-200 pt-4">
+      <div className="flex flex-wrap gap-2 items-center mb-2">
+        <strong>Dataset split report</strong>
+        <span
+          className={
+            "badge " +
+            (report.sufficiency.status === "insufficient" ? "failed" : "ready")
+          }
+        >
+          {report.sufficiency.status}
+        </span>
+        <span
+          className={
+            "badge " + (report.leakage_checks.passed ? "ready" : "failed")
+          }
+        >
+          {report.leakage_checks.passed ? "zero leakage" : "leakage detected"}
+        </span>
+      </div>
+      {report.sufficiency.reasons.length > 0 && (
+        <div role="alert" className="mb-2">
+          {report.sufficiency.reasons.map((r) => (
+            <small key={r.code}>
+              {r.code}: {r.message}
+            </small>
+          ))}
+        </div>
+      )}
+      <div className="row">
+        Train (positive / behavior){" "}
+        <b>
+          {report.counts.train_positive} / {report.counts.train_behavior}
+        </b>
+      </div>
+      <div className="row">
+        Validation (held local) <b>{report.counts.validation}</b>
+      </div>
+      <div className="row">
+        Auto test / Manual reserved{" "}
+        <b>
+          {report.counts.auto_test} / {report.counts.manual_reserved}
+        </b>
+      </div>
+      <div className="row">
+        Target vs actual ratios{" "}
+        <b>
+          {(report.target_ratios.train * 100).toFixed(0)}/
+          {(report.target_ratios.validation * 100).toFixed(0)}/
+          {(report.target_ratios.test * 100).toFixed(0)}% →{" "}
+          {(report.actual_ratios.train * 100).toFixed(0)}/
+          {(report.actual_ratios.validation * 100).toFixed(0)}/
+          {(report.actual_ratios.test * 100).toFixed(0)}%
+        </b>
+      </div>
+      <div className="row">
+        Sources / groups / components{" "}
+        <b>
+          {m.unique_sources} / {m.unique_source_groups} /{" "}
+          {m.connected_components}
+        </b>
+      </div>
+      <div className="row">
+        By type (pos / neg / miss / clar){" "}
+        <b>
+          {m.by_type.positive || 0} / {m.by_type.negative || 0} /{" "}
+          {m.by_type.missing_info || 0} / {m.by_type.clarification || 0}
+        </b>
+      </div>
+      <div className="row">
+        Rejected / leakage excluded{" "}
+        <b>
+          {m.rejected_examples} / {m.rejected_leakage_count}
+        </b>
+      </div>
+      <div className="row">
+        Near-dup / shared-quote pairs grouped{" "}
+        <b>
+          {m.near_duplicate_pairs_grouped} / {m.shared_quote_pairs_grouped}
+        </b>
+      </div>
+      <small>
+        Notebook 04 export: {report.notebook_04_export.included_train_positive}{" "}
+        positive train rows included. Excluded from export:{" "}
+        {report.notebook_04_export.excluded_train_behavior} behavior,{" "}
+        {report.notebook_04_export.excluded_validation} validation,{" "}
+        {report.notebook_04_export.excluded_auto_test} auto-test,{" "}
+        {report.notebook_04_export.excluded_manual_reserved} manual reserved.
+      </small>
+      <details className="mt-2">
+        <summary>Frozen checksums &amp; lineage ({report.source_lineage_total})</summary>
+        <small>Seed · {report.seed} · Mode · {report.mode}</small>
+        <small>Manifest SHA-256 · {report.checksums.split_manifest_sha256}</small>
+        <small>Train SHA-256 · {report.checksums.train_sha256}</small>
+        <small>Validation SHA-256 · {report.checksums.validation_sha256}</small>
+        <small>Auto-test SHA-256 · {report.checksums.auto_test_sha256}</small>
+        <small>Manual reserved SHA-256 · {report.checksums.manual_reserved_sha256}</small>
+        <small>Source lineage SHA-256 · {report.checksums.source_lineage_sha256}</small>
+        {report.source_lineage.map((s) => (
+          <small key={s.file_id}>
+            {s.filename} v{s.version} · {s.sha256.slice(0, 16)}
+          </small>
+        ))}
+      </details>
+      {(report.warnings_total > 0 || report.rejected_total > 0) && (
+        <details className="mt-2">
+          <summary>
+            Warnings ({report.warnings_total}) &amp; rejected ({report.rejected_total})
+          </summary>
+          {report.warnings.map((w, i) => (
+            <small key={`w${i}`}>
+              {w.code}: {w.message}
+            </small>
+          ))}
+          {report.rejected_examples.map((r, i) => (
+            <small key={`r${i}`}>
+              {r.id.slice(0, 8)} · {r.example_type} · {r.reason}
+              {r.detail ? ` (${r.detail})` : ""}
+            </small>
+          ))}
+        </details>
+      )}
+    </div>
+  );
+}
+
 function Review({
   row,
+  assignment,
   revision,
   mutate,
 }: {
   row: Example;
+  assignment?: {
+    split: "train" | "validation" | "test";
+    exported_to_notebook_04: boolean;
+  };
   revision: number;
   mutate: Mutate;
 }) {
   const [question, ask] = useState(row.question),
     [answer, edit] = useState(row.answer);
   const dirty = question !== row.question || answer !== row.answer;
+  const kind = row.example_type || "positive";
   function act(action: string) {
     if (
       action === "remove" &&
@@ -773,28 +1742,42 @@ function Review({
     <section className="panel mb-4">
       <header>
         <h3>
-          {row.filename} · v{row.version}
+          {row.filename
+            ? `${row.filename} · v${row.version}`
+            : "Behavior example"}
         </h3>
-        <span
-          className={
-            "badge " +
-            (row.status === "approved"
-              ? "ready"
-              : row.status === "rejected"
-                ? "failed"
-                : "")
-          }
-        >
-          {row.status}
-        </span>
+        <div className="flex flex-wrap gap-2 items-center">
+          <span className="badge">{kind.replaceAll("_", " ")}</span>
+          {assignment && (
+            <span className="badge">
+              split: {assignment.split}
+              {assignment.split === "train" && !assignment.exported_to_notebook_04
+                ? " (local)"
+                : ""}
+            </span>
+          )}
+          <span
+            className={
+              "badge " +
+              (row.status === "approved"
+                ? "ready"
+                : row.status === "rejected"
+                  ? "failed"
+                  : "")
+            }
+          >
+            {row.status}
+          </span>
+        </div>
       </header>
       <div className="grid gap-5 lg:grid-cols-2">
         <div>
           <small>
-            Source excerpt ·{" "}
-            {row.page ? "Page " + row.page : row.sheet + " row " + row.row}
+            {row.quote
+              ? `Source excerpt · ${row.page ? "Page " + row.page : row.sheet + " row " + row.row}`
+              : "No source excerpt linked (behavior example)"}
           </small>
-          <blockquote>{row.quote}</blockquote>
+          {row.quote && <blockquote>{row.quote}</blockquote>}
         </div>
         <div>
           <label>
@@ -806,7 +1789,7 @@ function Review({
             />
           </label>
           <label>
-            Answer · exact excerpt
+            {kind === "positive" ? "Answer · exact excerpt" : "Expected response"}
             <textarea
               value={answer}
               maxLength={1200}
@@ -850,21 +1833,104 @@ function Review({
 }
 
 function Configure({
+  basePath,
   group,
   revision,
   open,
   count,
+  initialReport,
   mutate,
 }: {
+  basePath: string;
   group: Dataset;
   revision: number;
   open: boolean;
   count: number;
+  initialReport: DatasetReport | null;
   mutate: Mutate;
 }) {
   const [provider, choose] = useState("colab"),
-    [preset, select] = useState("conservative");
+    [preset, select] = useState("conservative"),
+    [parentId, setParentId] = useState<
+      "fresh_base" | "shared_sft" | "shared_cpt"
+    >("fresh_base"),
+    [pipeline, setPipeline] = useState<PipelineInfo | null>(null),
+    [splitMode, setSplitMode] = useState<"auto_split" | "legacy_all_train">(
+      initialReport?.sufficiency.sufficient ? "auto_split" : "legacy_all_train",
+    ),
+    [seed, setSeed] = useState(42),
+    [trainRatio, setTrainRatio] = useState(0.7),
+    [valRatio, setValRatio] = useState(0.15),
+    [testRatio, setTestRatio] = useState(0.15),
+    [threshold, setThreshold] = useState(0.8),
+    [allowInsufficient, setAllowInsufficient] = useState(false),
+    [report, setReport] = useState<DatasetReport | null>(initialReport),
+    [previewErr, setPreviewErr] = useState(""),
+    [previewBusy, setPreviewBusy] = useState(false);
+
+  const selectedParent = pipeline?.parent_adapters.find(
+    (p) => p.id === parentId,
+  );
+  const parentBlocked =
+    selectedParent != null && !selectedParent.available;
+  const quotaBlocked =
+    pipeline != null && !pipeline.eligibility.eligible;
+
   const epochs = preset === "standard" ? 2 : 1;
+  const exportCount =
+    report != null
+      ? splitMode === "legacy_all_train"
+        ? report.quality_metrics.by_type.positive || 0
+        : report.mode === "auto_split"
+          ? report.counts.train_positive
+          : count
+      : count;
+  const effectiveExamples = Math.max(0, exportCount);
+  const splitPayload: SplitConfig =
+    splitMode === "legacy_all_train"
+      ? {
+          mode: "legacy_all_train",
+          seed,
+          train_ratio: 1.0,
+          val_ratio: 0.0,
+          test_ratio: 0.0,
+          near_dup_threshold: threshold,
+          allow_insufficient: true,
+        }
+      : {
+          mode: "auto_split",
+          seed,
+          train_ratio: trainRatio,
+          val_ratio: valRatio,
+          test_ratio: testRatio,
+          near_dup_threshold: threshold,
+          allow_insufficient: allowInsufficient,
+        };
+
+  const [refresh, setRefresh] = useState(0);
+  const splitJSON = JSON.stringify(splitPayload);
+  useEffect(() => {
+    let active = true;
+    setPreviewBusy(true);
+    setPreviewErr("");
+    setPipeline(null);
+    const timer = window.setTimeout(() => {
+      api<DatasetReport & {pipeline: PipelineInfo}>(
+        basePath + "/split/preview?preset=" + preset, JSON.parse(splitJSON)
+      ).then(next => {
+        if(active){setReport(next); setPipeline(next.pipeline);}
+      }).catch(error => {
+        if(active){setReport(null);setPreviewErr(problem(error));}
+      }).finally(() => {if(active)setPreviewBusy(false);});
+    }, 200);
+    return () => {active=false;window.clearTimeout(timer);};
+  }, [basePath, revision, preset, splitJSON, refresh, open]);
+
+  const autoBlocked =
+    splitMode === "auto_split" &&
+    report != null &&
+    (!report.counts.train_positive ||
+      (!report.sufficiency.sufficient && !allowInsufficient));
   return (
     <form
       className="studio-grid"
@@ -872,7 +1938,14 @@ function Configure({
         e.preventDefault();
         mutate(
           "/queue",
-          { revision, provider, preset, rights_confirmed: true },
+          {
+            revision,
+            provider,
+            preset,
+            parent_adapter: parentId,
+            rights_confirmed: true,
+            split: splitPayload,
+          },
           "Snapshot frozen. No training started.",
           3,
         );
@@ -880,7 +1953,7 @@ function Configure({
     >
       <section className="panel">
         <h3>Training configuration</h3>
-        <p>Fresh Qwen2.5-1.5B-Instruct base · 4-bit QLoRA · rank 8</p>
+        <p>Qwen2.5-1.5B-Instruct base · 4-bit QLoRA · rank 8</p>
         <label>
           Interactive GPU
           <select value={provider} onChange={(e) => choose(e.target.value)}>
@@ -897,41 +1970,263 @@ function Configure({
             <option value="standard">Standard · 2 epochs · 0.00005</option>
           </select>
         </label>
-        <label className="flex gap-3 items-start">
+        <label>
+          Adapter initialization (parent lineage)
+          <select
+            value={parentId}
+            onChange={(e) =>
+              setParentId(
+                e.target.value as "fresh_base" | "shared_sft" | "shared_cpt",
+              )
+            }
+          >
+            {pipeline ? (
+              pipeline.parent_adapters.map((p) => (
+                <option key={p.id} value={p.id} disabled={!p.available}>
+                  {p.label}
+                  {p.verified ? " · verified" : " · unavailable"}
+                </option>
+              ))
+            ) : (
+              <option value="fresh_base">Fresh LoRA on pinned base</option>
+            )}
+          </select>
+        </label>
+        {selectedParent && (
+          <small>
+            {selectedParent.recommended_for}{" "}
+            {selectedParent.adapter_sha256
+              ? `SHA-256 ${selectedParent.adapter_sha256.slice(0, 12)} · `
+              : ""}
+            base {selectedParent.base_revision.slice(0, 12)} · r=
+            {selectedParent.architecture.r}, alpha=
+            {selectedParent.architecture.lora_alpha} (
+            {selectedParent.architecture.target_modules.join("/")})
+            {selectedParent.reason ? ` · ${selectedParent.reason}` : ""}
+          </small>
+        )}
+        {pipeline && (
+          <details className="mt-3" open={!pipeline.eligibility.eligible}>
+            <summary>
+              Training quotas &amp; eligibility (
+              {pipeline.eligibility.eligible ? "eligible" : "blocked"})
+            </summary>
+            {pipeline.eligibility.checks.map((c) => (
+              <small key={c.code}>
+                <span className={"badge " + (c.ok ? "ready" : "failed")}>
+                  {c.ok ? "ok" : "limit"}
+                </span>{" "}
+                {c.message}
+                {!c.ok ? ` Action: ${c.action}` : ""}
+              </small>
+            ))}
+          </details>
+        )}
+        <div className="mt-4 pt-4 border-t border-gray-200">
+          <h3>Dataset splitting &amp; leakage guard</h3>
+          <label>
+            Split mode
+            <select
+              value={splitMode}
+              onChange={(e) => {
+                setSplitMode(
+                  e.target.value as "auto_split" | "legacy_all_train",
+                );
+                setAllowInsufficient(false);
+              }}
+            >
+              <option value="auto_split">
+                Automatic grouped split (train / validation / test)
+              </option>
+              <option value="legacy_all_train">
+                Legacy single-split (all approved to train; manual test reserved)
+              </option>
+            </select>
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <label>
+              Seed
+              <input
+                className="field"
+                type="number"
+                min={0}
+                max={2147483647}
+                value={seed}
+                onChange={(e) => setSeed(Number(e.target.value))}
+              />
+            </label>
+            {splitMode === "auto_split" && (
+              <>
+                <label>
+                  Train ratio
+                  <input
+                    className="field"
+                    type="number"
+                    step="0.05"
+                    min={0.1}
+                    max={1}
+                    value={trainRatio}
+                    onChange={(e) => setTrainRatio(Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  Val ratio
+                  <input
+                    className="field"
+                    type="number"
+                    step="0.05"
+                    min={0}
+                    max={0.9}
+                    value={valRatio}
+                    onChange={(e) => setValRatio(Number(e.target.value))}
+                  />
+                </label>
+                <label>
+                  Test ratio
+                  <input
+                    className="field"
+                    type="number"
+                    step="0.05"
+                    min={0}
+                    max={0.9}
+                    value={testRatio}
+                    onChange={(e) => setTestRatio(Number(e.target.value))}
+                  />
+                </label>
+              </>
+            )}
+          </div>
+          <label>
+            Near-duplicate threshold (Jaccard)
+            <input
+              className="field"
+              type="number"
+              step="0.05"
+              min={0.5}
+              max={1}
+              value={threshold}
+              onChange={(e) => setThreshold(Number(e.target.value))}
+            />
+          </label>
+          <button
+            type="button"
+            className="secondary"
+            disabled={previewBusy}
+            onClick={()=>setRefresh(v=>v+1)}
+          >
+            {previewBusy ? "Computing split…" : "Preview split"}
+          </button>
+          {previewErr && <p role="alert">{previewErr}</p>}
+          {splitMode === "auto_split" &&
+            report &&
+            !report.sufficiency.sufficient &&
+            report.counts.train_positive > 0 && (
+              <label className="flex gap-3 items-start mt-3">
+                <input
+                  type="checkbox"
+                  checked={allowInsufficient}
+                  onChange={(e) => setAllowInsufficient(e.target.checked)}
+                />
+                Acknowledge insufficient split (demo/small dataset only). Zero
+                leakage and test isolation remain enforced.
+              </label>
+            )}
+        </div>
+        <label className="flex gap-3 items-start mt-4">
           <input type="checkbox" required />I verified provenance and training
           rights for the approved {group.name} examples. Export requires
           separate authorization before external transfer.
         </label>
-        <button className="primary" disabled={!count || open}>
+        <button
+          className="primary"
+          disabled={!effectiveExamples || !pipeline || previewBusy || open || autoBlocked || parentBlocked || quotaBlocked}
+        >
           Queue handoff <ArrowRight size={16} />
         </button>
         {open ? (
           <p>Finish or cancel the open run first.</p>
+        ) : !count ? (
+          <p>Approve examples before queueing.</p>
+        ) : parentBlocked ? (
+          <p>
+            Selected parent adapter is unavailable or failed checksum
+            verification. Choose Fresh LoRA or restore the verified artifact.
+          </p>
+        ) : quotaBlocked ? (
+          <p>
+            Training eligibility check failed. Review the quota limits above
+            before queueing.
+          </p>
         ) : (
-          !count && <p>Approve examples before queueing.</p>
+          autoBlocked && (
+            <p>
+              Split is insufficient. Add distinct source groups, adjust ratios,
+              acknowledge insufficient split, or switch to legacy mode.
+            </p>
+          )
         )}
       </section>
       <aside className="panel studio-summary">
-        <small>TRAINING PLAN (LOCAL HANDOFF ONLY)</small>
-        <h2>{count * epochs} updates</h2>
+        <small>TRAINING PLAN (MANUAL HANDOFF ONLY)</small>
+        <h2>{effectiveExamples * epochs} updates</h2>
         <p>
-          {count} approved examples × {epochs} epochs
+          {effectiveExamples} positive train examples × {epochs} epochs
         </p>
         <div className="row">
           Maximum sequence <b>1,024 tokens</b>
         </div>
-        <div className="row">
-          Est. Colab T4 loop{" "}
-          <b>~{Math.max(1, Math.round(count * epochs * 2.5))} s</b>
-        </div>
-        <div className="row">
-          Planned spend <b>Free tier (unmeasured)</b>
-        </div>
+        {pipeline && (
+          <>
+            <div className="row">
+              Est. tokens (per epoch / total){" "}
+              <b>
+                {pipeline.eligibility.estimate.est_total_tokens_per_epoch} /{" "}
+                {pipeline.eligibility.estimate.est_total_tokens_all_epochs}
+              </b>
+            </div>
+            <div className="row">
+              Est. max sample tokens{" "}
+              <b>
+                {pipeline.eligibility.estimate.est_max_tokens_per_sample}
+                {pipeline.eligibility.estimate.oversized_samples > 0
+                  ? ` (${pipeline.eligibility.estimate.oversized_samples} oversized)`
+                  : ""}
+              </b>
+            </div>
+            <div className="row">
+              Est. T4 loop (range){" "}
+              <b>
+                ~{Math.round(pipeline.eligibility.estimate.t4_seconds_estimate)}{" "}
+                s ({Math.round(pipeline.eligibility.estimate.t4_seconds_range[0])}
+                –{Math.round(pipeline.eligibility.estimate.t4_seconds_range[1])}
+                s)
+              </b>
+            </div>
+            <div className="row">
+              Ref. peak VRAM / min free{" "}
+              <b>
+                {pipeline.eligibility.estimate.peak_vram_gib_reference} GiB /{" "}
+                {pipeline.eligibility.estimate.min_free_vram_gib} GiB
+              </b>
+            </div>
+            <div className="row">
+              Planned spend{" "}
+              <b>{pipeline.eligibility.estimate.planned_cost_label}</b>
+            </div>
+            <details className="mt-2">
+              <summary>Estimate assumptions</summary>
+              {pipeline.eligibility.estimate.assumptions.map((a, i) => (
+                <small key={i}>{a}</small>
+              ))}
+            </details>
+          </>
+        )}
         <p>
-          Queueing freezes a local snapshot only — no GPU starts automatically.
-          Duration estimate assumes ~2.5 s/update measured on our synthetic T4
-          trial. Stop if no free GPU is available.
+          Queueing freezes a local snapshot only — no remote GPU orchestration
+          exists. Interactive Colab/Kaggle execution remains manual and
+          operator-authorized.
         </p>
+        {report && <SplitReportCard report={report} />}
       </aside>
     </form>
   );
@@ -1231,6 +2526,10 @@ function Version({
   const [overrideKind, setOverrideKind] = useState<
     "synthetic_demo" | "production_admin"
   >("production_admin");
+  const [failReason, setFailReason] = useState("colab_runtime_disconnected");
+  const [failStep, setFailStep] = useState("");
+  const [failNotes, setFailNotes] = useState("");
+  const handoff = run.handoff;
   const gate = run.evaluation;
   const local = run.evaluations?.find(
     (e) => e.result?.evaluation_source === "auto_local",
@@ -1283,6 +2582,30 @@ function Version({
         {cfg.steps === 1 ? "update" : "updates"} ·{" "}
         {new Date(run.created_at).toLocaleString()}
       </p>
+      {handoff && (
+        <small>
+          Lifecycle: <strong>{handoff.state.replaceAll("_", " ")}</strong> ·
+          manual handoff (no remote GPU scheduler) · parent{" "}
+          <strong>{handoff.parent_adapter.id}</strong>
+          {handoff.parent_adapter.adapter_sha256
+            ? ` (${handoff.parent_adapter.adapter_sha256.slice(0, 12)})`
+            : ""}
+          {handoff.checkpoints_recorded > 0
+            ? ` · ${handoff.checkpoints_recorded} checkpoint(s)`
+            : ""}
+          {handoff.resumed_from_step
+            ? ` · resumed from step ${handoff.resumed_from_step}`
+            : ""}
+        </small>
+      )}
+      {handoff?.state === "failed_manual" && handoff.last_failure_reason && (
+        <p role="alert">
+          Last reported interruption: {handoff.last_failure_reason}.{" "}
+          {handoff.recovery_available
+            ? `Resume in ${cfg.provider === "colab" ? "Colab" : "Kaggle"} from your verified step-${handoff.last_step} resume.pt checkpoint${handoff.last_checkpoint_sha256 ? ` (SHA-256 ${handoff.last_checkpoint_sha256.slice(0, 12)})` : ""} and register the resumed result.`
+            : "Restart from the frozen snapshot on a compatible free GPU or cancel this handoff."}
+        </p>
+      )}
       {run.lineage && !run.lineage.intact && (
         <p role="alert">
           Source lineage changed for{" "}
@@ -1303,6 +2626,7 @@ function Version({
         <p>
           {cfg.epochs} epochs · learning rate {cfg.learning_rate}
         </p>
+        {cfg.split && <SplitReportCard report={cfg.split} />}
         {run.events.map((e, i) => (
           <small key={i}>
             {new Date(e.time).toLocaleString()} · {e.action} · {e.actor}
@@ -1364,8 +2688,84 @@ function Version({
             Adapter weights
             <input type="file" name="adapter" required accept=".safetensors" />
           </label>
+          <label>
+            Adapter config JSON (optional, recommended for strict verification)
+            <input type="file" name="config" accept=".json" />
+          </label>
           <button className="secondary">Register result</button>
         </form>
+      )}
+      {run.status === "exported" && (
+        <details className="mt-4">
+          <summary>Record GPU interruption / failure</summary>
+          <form
+            className="flex flex-col gap-2 max-w-lg mt-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              mutate(
+                base + "failure",
+                {
+                  reason: failReason,
+                  ...(failStep.trim() ? { step: Number(failStep) } : {}),
+                  ...(failNotes.trim() ? { notes: failNotes.trim() } : {}),
+                },
+                "Manual GPU interruption recorded. Prior verified checkpoints preserved.",
+              ).then(() => {
+                setFailStep("");
+                setFailNotes("");
+              });
+            }}
+          >
+            <label>
+              Failure reason
+              <select
+                value={failReason}
+                onChange={(e) => setFailReason(e.target.value)}
+              >
+                <option value="colab_runtime_disconnected">
+                  Colab runtime disconnected
+                </option>
+                <option value="free_gpu_unavailable">
+                  Free GPU unavailable
+                </option>
+                <option value="cuda_oom">CUDA out of memory</option>
+                <option value="non_finite_loss">Non-finite loss</option>
+                <option value="checkpoint_corrupted">
+                  Checkpoint corrupted / SHA mismatch
+                </option>
+                <option value="parent_adapter_mismatch">
+                  Parent adapter mismatch
+                </option>
+                <option value="operator_interrupted">
+                  Operator interrupted
+                </option>
+                <option value="other">Other</option>
+              </select>
+            </label>
+            <label>
+              Step reached (optional)
+              <input
+                className="field"
+                type="number"
+                min={0}
+                max={cfg.steps}
+                value={failStep}
+                onChange={(e) => setFailStep(e.target.value)}
+              />
+            </label>
+            <label>
+              Notes (optional)
+              <input
+                className="field"
+                maxLength={300}
+                value={failNotes}
+                onChange={(e) => setFailNotes(e.target.value)}
+                placeholder="No secrets or customer text"
+              />
+            </label>
+            <button className="secondary">Record interruption</button>
+          </form>
+        </details>
       )}
       {run.report && (
         <>
@@ -1416,6 +2816,14 @@ function Version({
             ))}
           </svg>
           <small>Adapter SHA-256 · {run.report.adapter_sha256}</small>
+          {run.report.checkpoint_sha256 && (
+            <small>Checkpoint SHA-256 · {run.report.checkpoint_sha256}</small>
+          )}
+          {run.report.peak_vram_gib != null && (
+            <small>
+              Peak VRAM reported · {run.report.peak_vram_gib.toFixed(2)} GiB
+            </small>
+          )}
         </>
       )}
       {["candidate", "published"].includes(run.status) && (

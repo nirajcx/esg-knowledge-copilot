@@ -21,12 +21,15 @@
 - [ ] Human review & sign-off of [AI_USAGE.md](../AI_USAGE.md).
 
 ## C. Verified Test Evidence
-- [x] `uv run --locked ruff check .` + `uv run --locked ruff format --check .` (155 files clean).
-- [x] `uv run --locked pytest -q` (`280 passed, 24 skipped`).
-- [x] PostgreSQL suites (`test_auto_eval_gates.py`, `test_releases.py`, `test_tenant_adapters.py`, `test_conversations.py`, `test_studio.py`, `test_postgres.py`).
-- [x] `uv run --locked alembic current` (`0008 (head)`) + `alembic check` (zero drift).
-- [x] `npm --prefix frontend run check && npm --prefix frontend run build` clean.
-- [x] `uv lock --check --offline` (72 packages) + `load_testing.benchmark` (`192/192` passed, `0` failures).
+- [x] `uv run --locked ruff check .` + `uv run --locked ruff format --check .` (169 Python files checked).
+- [x] Default pytest passed 300 with 35 skips.
+- [x] Full offline PostgreSQL, BGE and MPS suite passed 334 with the browser case skipped.
+- [x] Chrome passed separately on an isolated production build with ports 8198 and 3198.
+- [x] Local database upgraded to `0010` with zero schema drift.
+- [x] `npm --prefix frontend run check && npm --prefix frontend run build` clean; **OpenAPI 3.1.0, 49 paths**.
+- [x] `4 notebooks checked OK` (`04_tenant_adapter.ipynb` SHA-256: `7276eb7e...20bd`, all 3 safety switches `False`).
+- [x] `uv lock --check --offline` (75 packages); tracked secret/private scan: `0` matches.
+- [x] Ran online package advisory checks. See [dependency review](../SECURITY.md#dependency-review).
 - [x] Real offline Apple MPS verification of synthetic Colab T4 tenant adapter `068f71ec-48fa-4618-8f77-1e75e43c3932`.
 
 ## D. Private Artifact Delivery (Offline / Authorized Channel Only)
@@ -37,6 +40,6 @@
   - SFT v2 experimental ZIP (`26a5a0c7...8876`) and training pack, if permitted
   - Synthetic tenant T4 adapter (`adapter_model.safetensors`: `4284d21c...d800`, `adapter_config.json`: `a9b1c0f1...49ad`)
 - [ ] Confirm third-party license compliance for all included datasets and base model (`Qwen2.5-1.5B-Instruct` Apache 2.0, `BAAI/bge-small-en-v1.5` MIT).
-- [ ] Keep private evaluation sets (`heldout.jsonl`, `~/.esg-private-eval/`) separate unless explicitly authorized by the hiring team.
-- [ ] Complete independent human grades (`0/100` on 50-case, `0/36` on 18-case).
+- [ ] Deliver the permitted test questions and paired results privately with the submission. Keep raw evaluation data out of Git.
+- [ ] Complete independent human grades (`50 API pairs and 54 three-arm responses awaiting review).
 - [ ] Optional: record a 5–10 minute screen recording following [demo_walkthrough.md](demo_walkthrough.md).

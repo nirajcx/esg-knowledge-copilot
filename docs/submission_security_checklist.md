@@ -44,4 +44,4 @@ Executed `uv run --locked python -m load_testing.benchmark` on a disposable loop
 
 ### Follow-up verification
 
-The offline npm audit returned zero findings without verified current advisory coverage. The local environment lacked pip-audit. Run approved live dependency scans before claiming coverage. The retention dry run reported zero eligible artifacts and zero removals.
+The earlier offline check was superseded by the [online dependency review](../SECURITY.md#dependency-review). CI scanning and separate hosted environment review remain open. The retention dry run reported zero eligible artifacts and zero removals.

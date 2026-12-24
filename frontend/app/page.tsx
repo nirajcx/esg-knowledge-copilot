@@ -31,6 +31,7 @@ import { Landscape } from "./landscape";
 import { Documents } from "./documents";
 import { TrainingStudio } from "./studio";
 import { Chat } from "./chat";
+import { AdminAnalytics } from "./analytics";
 
 function Brand() {
   return (
@@ -416,6 +417,9 @@ function Workspace({
                 requests midpoint from SCALING.md), not billed usage.
               </small>
             </section>
+            {user.role === "admin" && (
+              <AdminAnalytics refreshKey={revision} />
+            )}
             {(info.failed > 0 || info.ready < info.documents) && (
               <a className="block mb-5" href="#documents">
                 {info.failed} failed ·{" "}
