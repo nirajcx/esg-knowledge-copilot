@@ -1,6 +1,6 @@
 # ESG Knowledge Copilot
 
-A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and private conversation history with checked sources, short follow-ups and feedback. The Next.js workspace includes sign-in, dashboard, document management and chat. The [Training Studio](docs/training_studio.md) supports admin review, versioned handoff and local result registration. Tenant adapters are experimental and cannot be served yet. See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
+A local FastAPI source library and an experimental ESG adapter for Qwen2.5-1.5B-Instruct. Two shared-domain training stages ran on Colab. The backend supports authenticated uploads, hybrid retrieval, deterministic emission calculations and private conversation history with checked sources, short follow-ups and feedback. The Next.js workspace includes sign-in, dashboard, document management and chat. The [Training Studio](docs/training_studio.md) supports admin review, versioned handoff and local result registration. Verified published tenant adapters can be loaded on demand on supported local Apple Silicon hardware. Training requires an interactive notebook. See the [current assignment audit](docs/priority_6_audit.md). See [progress](PROGRESS.md) and the [requirements tracker](docs/requirements.md).
 
 See the [problems and answers register](problems_and_ans.md) for the 16-case investigation. Read the [engineering log and interview walkthrough](docs/engineering-log.md) for the problems encountered, design decisions, measured improvements and remaining submission gaps.
 
@@ -91,7 +91,7 @@ See the [security review](SECURITY.md) for trust boundaries, current controls an
 
 **Finished.** Migration 0007 supports scoped soft deletion. Training Studio supports reviewed exports, result registration, blinded A/B grading, publication and rollback. Use the [Studio guide](docs/training_studio.md) for pack fields and blockers.
 
-**Mocked.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer and persists verified adapter weights in the local immutable store (`data/tenant_adapters/`). When inference is enabled and the artifact verifies, `serving_mode` reports `lora_on_demand` / `tenant_adapter`; otherwise it reports `registry_only_extractive` or `fallback_extractive` with `fallback_reason`. Only accepted generated text receives a generator `model_version`.
+**Synthetic test coverage.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer and persists verified adapter weights in the local immutable store (`data/tenant_adapters/`). When inference is enabled and the artifact verifies, `serving_mode` reports `lora_on_demand` / `tenant_adapter`; otherwise it reports `registry_only_extractive` or `fallback_extractive` with `fallback_reason`. Only accepted generated text receives a generator `model_version`.
 
 **Missing.** Independent human grading on the blinded forms, [hosted multi-tenant capacity validation](SCALING.md), unattended restart recovery and structured evaluation labels and physical data purge remain open.
 

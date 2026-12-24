@@ -237,3 +237,7 @@ Prepared the [offline grading workflow](docs/evaluation.md#priority-5--offline-h
 ## Priority 5 · AI-assisted grading recorded
 
 All 104 development response cards received separate AI assessments. [Results and limitations](docs/evaluation.md#priority-5--ai-assisted-development-review) are recorded. Human grades remain blank and no publication was authorized.
+
+## Priority 6 · Original assignment audit
+
+Reviewed the original DOCX, matched all nine ZIP members and verified all 25 distinct shared source hashes. The [current audit](docs/priority_6_audit.md) covers Sections 2 and 3 and the submission checklist. Default tests passed 280 with 24 opt-in skips. PostgreSQL, BGE and MPS passed 303 with one browser skip. The browser test passed separately using an isolated build and alternate backend port. Studio training handoff, structured evaluation, feedback, organization metrics, current dependency scan and authorized delivery are the main gaps.

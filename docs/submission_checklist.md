@@ -21,10 +21,10 @@
 - [ ] Human review & sign-off of [AI_USAGE.md](../AI_USAGE.md).
 
 ## C. Verified Test Evidence
-- [x] `uv run --locked ruff check .` + `uv run --locked ruff format --check .` (133 files clean).
-- [x] `uv run --locked pytest -q` (`228 passed, 23 skipped`).
+- [x] `uv run --locked ruff check .` + `uv run --locked ruff format --check .` (155 files clean).
+- [x] `uv run --locked pytest -q` (`280 passed, 24 skipped`).
 - [x] PostgreSQL suites (`test_auto_eval_gates.py`, `test_releases.py`, `test_tenant_adapters.py`, `test_conversations.py`, `test_studio.py`, `test_postgres.py`).
-- [x] `uv run --locked alembic current` (`0007 (head)`) + `alembic check` (zero drift).
+- [x] `uv run --locked alembic current` (`0008 (head)`) + `alembic check` (zero drift).
 - [x] `npm --prefix frontend run check && npm --prefix frontend run build` clean.
 - [x] `uv lock --check --offline` (72 packages) + `load_testing.benchmark` (`192/192` passed, `0` failures).
 - [x] Real offline Apple MPS verification of synthetic Colab T4 tenant adapter `068f71ec-48fa-4618-8f77-1e75e43c3932`.
@@ -34,6 +34,7 @@
   - `esg-smoke-20261222-182331.zip` (`3926f321...eb45`)
   - `esg-cpt-20261222-192632.zip` (`b5bfc266...d293`) + `resume.pt` (`073d37b9...5676`)
   - `esg-sft-20261222-200057.zip` (`352d25f6...7758`)
+  - SFT v2 experimental ZIP (`26a5a0c7...8876`) and training pack, if permitted
   - Synthetic tenant T4 adapter (`adapter_model.safetensors`: `4284d21c...d800`, `adapter_config.json`: `a9b1c0f1...49ad`)
 - [ ] Confirm third-party license compliance for all included datasets and base model (`Qwen2.5-1.5B-Instruct` Apache 2.0, `BAAI/bge-small-en-v1.5` MIT).
 - [ ] Keep private evaluation sets (`heldout.jsonl`, `~/.esg-private-eval/`) separate unless explicitly authorized by the hiring team.

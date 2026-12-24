@@ -1,5 +1,7 @@
 # End-to-End Acceptance Verification
 
+> Earlier assessment. The [Priority 6 assignment audit](priority_6_audit.md) supersedes the status and counts below.
+
 **Date:** 24 December 2026
 **Environment:** Loopback PostgreSQL 17 + pgvector (`0008 (head)`), FastAPI, Next.js 16.4.6, offline Apple Silicon MPS (`Qwen/Qwen2.5-1.5B-Instruct` + `BAAI/bge-small-en-v1.5`).
 **No model training ran locally. No existing user workspace or live releases were modified.**
@@ -45,7 +47,7 @@ ESG_TEST_WEB=1 ESG_TEST_BGE=1 ESG_TEST_POSTGRES=1 ESG_TEST_MPS=1 uv run --offlin
 
 - Full visual coverage at 1440, 1024, 768, 390 and 360 px, including cancellation and retry controls, remains open.
 - Independent human grades (`0/100` on 50-case, `0/36` on 18-case) remain unfilled.
-- SFT v2 training (per-sentence inline citations + balanced abstention data) requires an authorized free interactive Colab T4 session (see [sft_v2_plan.md](sft_v2_plan.md)).
+- SFT v2 has since completed on Colab T4. See the [updated tests and evaluation](priority_6_audit.md#what-the-measurements-establish).
 
 ## 4. Reproduction
 

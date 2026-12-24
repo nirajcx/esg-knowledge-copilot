@@ -17,6 +17,7 @@
 | `data/training/521d39b01a6bc145/esg_cpt.zip` | 305,766 | `294587371a7d1a308dfaf8859052df9b884a43bf7a749edb8e6cfa736cdfe8ae` | Verified |
 | `data/training/521d39b01a6bc145/shared_bge_small_v15.f32` | 1,789,440 | `2ad7cbda82068f6e1bf8602eaf215f23d54592acbfc3925c2a9aec334d1e7fa7` | Verified (float32, zero pickle) |
 | `data/training/d747c663e6f7dcf0/esg_sft.zip` | 4,333,071 | `e2ebef6e9392e3a7199f58cd8aa50d73e6ebf8f0100b9a66d57d4af594dac872` | Verified |
+| `data/training/027bd65c0ddf1f8e/esg_sft.zip` | 4,095,754 | `87edeb1dadf5157f5fad18a7eb39dcccf76fe38a8fc8468d3dba5fb1f24ea738` | Verified internal v2 pack |
 
 ## 3. Verified Model Adapters & Checkpoints
 
@@ -33,8 +34,11 @@
 | Synthetic tenant T4 `adapter_config.json` (`068f71ec...`) | 978 | `a9b1c0f1a6a80b5197c1b836d11e1097b2f872a24869c023f8a2d9423ebb49ad` | Verified outside Git |
 | Synthetic tenant T4 step-10 `resume.pt` | 13,210,047 | `94298a3384b3acf0f24716b09af26434f22f9c0c10ba5cd1ba569a1e31fdaeab` | Verified in [TRAINING.md](../TRAINING.md) |
 
+The experimental SFT v2 ZIP `esg-sft-v2-20261224-051448.zip` is 4,104,036 bytes. Local SHA-256 is `26a5a0c75fc606435a1bc1d2d5143e8bbfebdf0a6d2ec0983bbf529150f48876`. Adapter SHA-256 is `75b604321727195ae12391f729e51d715a8f1a39869b63cc1c530f3fa345c821`. No v2 optimizer recovery file is available locally.
+
 ## 4. Evaluation Result Artifacts (Ignored / Outside Git)
 
+- Latest API run `application-20261224T053437973004Z` and three-arm run `comparison-20261224-053245` have separate private AI review results. [Aggregate scores](evaluation.md#priority-5--ai-assisted-development-review) do not constitute independent grades.
 - 50-case paired development runs under `data/evaluation/` (`closed-20261223T160342990230Z`, `application-20261223T160703651638Z`, `application-20261223T174119769087Z`, `application-20261223T204655845789Z`). Human grades: **pending (`0/100`)**.
 - 18-case shared-generator regression runs stored privately outside Git (`challenge-20261223`, `challenge-20261223-bge`). Human grades: **pending (`0/36`)**.
 

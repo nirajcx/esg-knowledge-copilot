@@ -29,7 +29,7 @@ In [notebook 04](../ml/notebooks/04_tenant_adapter.ipynb), set the input path, r
 
 ## Monitor and register
 
-Import the matching report.json and adapter_model.safetensors after a checkpoint or at completion. Progress updates are manual. Earlier loss values must be preserved and step counts must advance. The API verifies the planned run, provider, snapshot, finite losses, safetensors layout and file digest. It discards the uploaded bytes after checking. Store adapter_config.json and the original weights privately with their version.
+Import the matching report.json and adapter_model.safetensors after a checkpoint or at completion. Progress updates are manual. Earlier loss values must be preserved and step counts must advance. The API verifies the planned run, provider, snapshot, finite losses, safetensors layout and file digest. The API stores verified weights and configuration under the tenant, dataset, run and digest. Preserve the original notebook exports privately for recovery.
 
 The registry shows reported training loss, elapsed time, device, version, checksums and action history. Optional `eval_loss`, `peak_vram_gib` and `resumed_from_step` fields are accepted when supplied. A digest ties an uploaded file to the reported result. It cannot authenticate the notebook operator, attest execution or prove answer quality. A complete report creates an experimental candidate.
 

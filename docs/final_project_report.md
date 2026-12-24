@@ -14,7 +14,7 @@ Key measured outcomes:
 - **Training:** Stage A CPT (146 updates, Colab T4) reduced validation perplexity from `13.3984 → 12.3660`. Stage B SFT (260 updates, Colab T4) reduced answer loss from `1.3815 → 0.5661`. Synthetic tenant run `068f71ec-48fa-4618-8f77-1e75e43c3932` verified fresh runtime restart recovery (`step 10 → 11–12`, exact 10-step loss prefix preservation).
 - **Serving:** Real offline Apple MPS verification proved one shared pinned base model serving both `shared_sft` (`lora_B` norm `0.153205`) and the synthetic Colab T4 tenant adapter (`lora_B` norm `0.017678`) with distinct outputs (`7.99s` cold load vs `0.77s` warm tenant switch) and clean eviction.
 - **Evaluation honesty:** On the 50-case development regression benchmark, deterministic extraction + helpers reached `39/40` answered, `48/50` exact status matches, `40/40` valid links, and `0` generator calls. On the frozen 18-case shared-generator regression benchmark (now labeled regression, not untouched holdout), adding an offline BGE index doubled generator reach (`9/18 → 18/18`), Stage B achieved `16/18` (`88.9%`) valid document-level citation syntax vs `0/18` for base, and our per-sentence verifier (`verify_grounded_draft`) caught `15/18` uncited non-final sentences and `3/18` paraphrases — keeping **adversarial false positives at `0/6`** and **unsupported accepted answers at `0/18`**.
-- **Verification:** `228 passed, 23 skipped` default pytest, `ruff check`/`format` clean across 133 files, `alembic 0007 (head)` zero drift, `frontend run check && build` clean, `load_testing.benchmark` `192/192` passed (`0` failures).
+- **Verification:** `280 passed, 24 skipped` default pytest, `ruff check`/`format` clean across 155 files, `alembic 0008 (head)` zero drift, `frontend run check && build` clean, `load_testing.benchmark` `192/192` passed (`0` failures).
 
 ## 2. Business Problem
 
@@ -125,7 +125,7 @@ Strict separation between: (1) closed-book base vs Stage B, (2) 50-case paired a
 | 18-case shared-generator (gen reach) | `9/18` (BM25 only) | **`18/18`** (BM25 + BGE RRF) |
 | 18-case Stage B valid citation syntax | `0/18` (base) | **`16/18` (`88.9%`)** (Stage B, `3.373 s` median vs `5.775 s` base) |
 | 18-case accepted / adv. false positives | `0/18` / `0/6` | **`0/18` / `0/6`** (strict per-sentence verifier) |
-| Automated test suite | `119` default passed (initial) | **`228 passed, 23 skipped`**, `alembic 0007 (head)` clean |
+| Automated test suite | `119` default passed (initial) | **`280 passed, 24 skipped`**, `alembic 0008 (head)` clean |
 
 ## 19. Failure Analysis
 
@@ -190,7 +190,7 @@ Full chronological record of 21 incidents, root causes, fixes, and verification 
 1. Move lexical indexing to ingestion + tenant-partitioned search index.
 2. Add TLS, OIDC/SSO, MFA, Redis rate limits, OpenTelemetry, and CI CVE/SBOM scanning.
 3. Add batched multi-tenant GPU serving (e.g., vLLM LoRA) with circuit breakers.
-4. Train SFT v2 with per-sentence inline citations and abstention examples after independent human review.
+4. Evaluate the trained v2 candidate on independently authored cases before any promotion.
 5. Implement physical object-storage purge / crypto-shredding for deleted tenant sources.
 
 ## 29. Reproduction Instructions
@@ -200,7 +200,7 @@ See [README.md](../README.md):
 make backend                                           # API + worker + Postgres
 npm --prefix frontend run dev                          # Next.js UI on 127.0.0.1:3000
 uv run --locked ruff check . && uv run --locked ruff format --check .
-uv run --locked pytest -q                              # 228 passed, 23 skipped
+uv run --locked pytest -q                              # 280 passed, 24 skipped
 uv run --locked python -m load_testing.benchmark       # 192/192 synthetic load test
 ```
 
@@ -212,4 +212,4 @@ See [AI_USAGE.md](../AI_USAGE.md) for full disclosure of AI coding assistance an
 
 The local comparison runner releases its database connection during model generation. A five-minute lease and an attempt number prevent a replaced worker from changing the new result. The UI polls for progress. An administrator must retry an interrupted comparison. The three-attempt limit applies per job. Automatic evaluation currently expects answerable prose questions. The separate 50-case application benchmark covers routing and calculations.
 
-The [citation experiment](evaluation.md) produced no accepted raw generated answers on the 18-case regression. One experimental reply could be repaired with exact evidence. Citation repair remains outside live chat. The [SFT v2 proposal](sft_v2_plan.md) is a future experiment. Independent grades and authorized artifact delivery remain outstanding.
+The [citation experiment](evaluation.md) produced no accepted raw generated answers on the 18-case regression. One experimental reply could be repaired with exact evidence. Citation repair remains outside live chat. The [SFT v2 experiment](sft_v2_plan.md) ran for 38 updates on Colab T4. Validation answer loss decreased from 0.5699 to 0.4688. The separate three-way comparison recorded 0/12 strictly supported raw v2 drafts. [AI-assisted assessment](evaluation.md#priority-5--ai-assisted-development-review) gave v2 9/18 across all three criteria. See the [current compliance audit](priority_6_audit.md). Independent grades and authorized artifact delivery remain outstanding.

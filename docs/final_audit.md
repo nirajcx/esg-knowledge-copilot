@@ -1,5 +1,7 @@
 # Final Acceptance Audit — ESG Knowledge Copilot
 
+> Earlier assessment. The [Priority 6 assignment audit](priority_6_audit.md) supersedes the status and counts below.
+
 **Audit date:** 24 December 2026<br>
 **Auditor role:** Independent technical evaluator review against `PS_Assignment_Enterprise_Domain_Foundation_Model_Knowledge_Copilot.docx`.<br>
 **No fabricated grades, no training executed locally, no Git staging/commit/push performed.**
