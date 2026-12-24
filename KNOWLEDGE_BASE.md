@@ -120,6 +120,10 @@ All nine files match the original ZIP byte for byte. The customer library uses s
 | `emission_factors.csv` | All staff | `6cd3d742f52d137bb74ba3d05df55547ce13b63272022f558bc3e83b8e3284ad` |
 | `starter_test_questions.csv` | Ten reserved evaluation cases | `0a712633769773e7560d779ffc59c99ca1314a42518d80e72c34f6c6354357fd` |
 
+### V3 and V4 training inputs
+
+Both variants use pack `5ea3e98bcd679b27` with 321 training and 46 validation rows. Its manifest names the same 22 source files as the SFT v2 column above. The variants share the pack and differ in loss weighting. The file list describes corpus membership, including distractors. It does not grant redistribution rights.
+
 ### Synthetic and experimental inputs
 
 The 50-case development set adds 40 cases to the starter ten. The temporary post-upload fixture is generated in [application.py](ml/evaluation/application.py). The later 18-case controlled generator comparison is separate from the earlier generator challenge and from all training packs. The [v2 recipe](docs/sft_v2_plan.md) derives 297 training rows and 46 validation rows from pinned earlier packs and authored prompts. The [tenant recovery test](TRAINING.md) and [load driver](load_testing/benchmark.py) use synthetic material only. Private cases, generated answers, checkpoints and source bytes are excluded from Git.

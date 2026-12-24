@@ -8,7 +8,7 @@
 
 ## Mandatory Requirements
 
-| Section / Area (Weight) | Requirement Summary | Status | Source Code | Tests / Verification | Evidence & Remaining Limitations |
+| Section / Area | Requirement Summary | Status | Source Code | Tests / Verification | Evidence & Remaining Limitations |
 |---|---|---|---|---|---|
 | 2.2 Rule 1 | Every AI answer shows filename, version/checksum, location, exact quote & link; abstains instead of guessing | Partial | [retrieval.py](../backend/app/services/retrieval.py), [evidence.py](../backend/app/services/evidence.py), [answer_checks.py](../backend/app/services/answer_checks.py), [chat.py](../backend/app/api/chat.py) | [test_verification_controls.py](../backend/tests/test_verification_controls.py), [test_multi_document_grounding.py](../backend/tests/test_multi_document_grounding.py), [test_dev_failure_regressions.py](../backend/tests/test_dev_failure_regressions.py) | `59/59` links (50-case API), `25/25` links (`bv2_dev` app), `28/28` links (historical holdout app). Currency/unit/year/causal/site/entity-modifier/role checks + bare-heading filter active. Historical holdout V4 had `1/10` leak; strict guard rejects harmless paraphrases. |
 | 2.2 Rule 2 | Code performs calculations, conversions, totals & % changes | Complete | [calculations.py](../backend/app/services/calculations.py), [questions.py](../backend/app/services/questions.py) | [test_calculations.py](../backend/tests/test_calculations.py), [test_verification_controls.py](../backend/tests/test_verification_controls.py) | Exact Decimal (`prec=80`, `ROUND_HALF_UP`), unit conversion, blank CSV cells return `not_found` (never `0`), zero-baseline raises clarification. |
@@ -20,7 +20,7 @@
 | 3.4 E | Model registry, publish, rollback, retire, audit trail, real tenant adapter serving | Complete | [releases.py](../backend/app/services/releases.py), [adapter_store.py](../backend/app/services/adapter_store.py), [adapters.py](../ml/inference/adapters.py) | [test_tenant_adapters.py](../backend/tests/test_tenant_adapters.py) | Immutable SHA-256 store + parent lineage, bounded LRU MPS multi-adapter serving, eviction on rollback/retire/delete, Studio `4/4` workflow verified on `dd157eae-...`. |
 | 3.4 F | Chat UI/API, SSE streaming, follow-ups, model selector, source links, feedback review queue | Partial | [chat.py](../backend/app/api/chat.py), [conversations.py](../backend/app/api/conversations.py), [feedback.py](../backend/app/api/feedback.py), [chat.tsx](../frontend/app/chat.tsx) | [test_conversations.py](../backend/tests/test_conversations.py), [test_feedback_review.py](../backend/tests/test_feedback_review.py) | Multi-clause retrieval + separate deterministic fallback synthesis (`mode="extractive"`), `feedback_reviews` (`0009`), pending-only drafts. Raw generator multi-record & `clarification` routing (`0/3` holdout) remain limited. |
 | 3.4 G | Admin dashboard: usage trends, active users, status dist, gen vs det, latency, training, feedback, failures, cost | Partial | [analytics.py](../backend/app/api/analytics.py), [analytics.tsx](../frontend/app/analytics.tsx) | [test_admin_analytics.py](../backend/tests/test_admin_analytics.py) | Scalar-only `chat_usage_events` (`0010`), SQL aggregation, role/RLS isolation, date filters, pagination. Serving cost is illustrative estimate (`$0.41 / 1k`). |
-| 2.5 & App. D | README, ARCHITECTURE, SCALING, SECURITY, KNOWLEDGE_BASE, TRAINING, AI_USAGE, OpenAPI, reports | Pending | Root docs + [docs/](.) | Final check (24 Dec 2026) | `49` OpenAPI 3.1.0 paths, `34` tracked markdown files / `0` broken links, consolidated PDF-ready [final_project_report.md](final_project_report.md), updated [artifact_delivery_manifest.md](artifact_delivery_manifest.md). Developer sign-off of [AI_USAGE.md](../AI_USAGE.md), commit/push, and private artifact delivery remain `Pending`. |
+| 2.5 & App. D | Evidence, private handoff and disclosure | Pending | [Delivery checklist](submission_checklist.md) | [API guide](data_model_and_api.md) and [verification record](final_submission_audit.md) | Private distribution approval, recipient access and final AI disclosure review remain open. |
 
 ## Optional Extras (Section 3.11)
 
@@ -30,4 +30,4 @@
 | Scheduled automated retraining | Optional | Incompatible with free interactive Colab/Kaggle GPU policy. |
 | Retrieval-only comparison mode | Optional | Available in chat (`model="retrieval_only"`). |
 | On-premises model export | Optional | Portable safetensors + JSON config; installer deferred. |
-| Screen recording / PDF report | Optional | [demo_walkthrough.md](demo_walkthrough.md) & [video_narration.md](video_narration.md) ready. |
+| Recording and PDF | Optional | Recording completed by the developer. Attach it separately with the report. |

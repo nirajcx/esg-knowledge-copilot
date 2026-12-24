@@ -179,9 +179,9 @@ Keeping `SYSTEM` **identical** (in-distribution for LoRA) and appending one trai
 
 ## 13. Roadmap
 
-- **Before submission** review the AI disclosure, verify distribution permissions and provide private repository and artifact access.
+- **Before submission** review the AI disclosure, verify distribution permissions and send the public repository link and grant restricted artifact access.
 - **Before model release** obtain independent grades on a fresh panel. Validate sustained load and address dashboard latency before deployment.
-- **Optional enhancements:** DPO/RLHF preference tuning from reviewed feedback, on-premises installer packaging, a recorded video walkthrough ([demo_walkthrough.md](demo_walkthrough.md)).
+- **Optional enhancements:** DPO/RLHF preference tuning from reviewed feedback, and on-premises installer packaging. The developer recorded the walkthrough for separate delivery.
 
 ---
 *Navigation:* [README](../README.md) · [Architecture](../ARCHITECTURE.md) · [Compliance Matrix](assignment_compliance_matrix.md) · [Verification Audit](final_submission_audit.md) · [Evaluation Record](evaluation.md) · [Delivery Manifest](artifact_delivery_manifest.md) · [AI Disclosure](../AI_USAGE.md)

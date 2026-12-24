@@ -6,38 +6,69 @@ A local workspace for answering ESG questions with checkable sources. The FastAP
 |---|---|
 | Understand the design and results | [Project report](docs/final_project_report.md) · [Architecture](ARCHITECTURE.md) · [Demo & video script](docs/demo_walkthrough.md) · [5½-minute narration](docs/video_narration.md) |
 | Review the take-home requirements | [Coverage matrix](docs/assignment_compliance_matrix.md) · [Verification](docs/final_submission_audit.md) · [Handoff checklist](docs/submission_checklist.md) |
+| Inspect the schema and try a request | [Data model and API guide](docs/data_model_and_api.md) · [OpenAPI 3.1](docs/openapi.json) · [AI usage and review](AI_USAGE.md) |
 | Trace a technical decision | [Engineering log](docs/engineering-log.md) · [Sixteen case investigations](problems_and_ans.md) |
 | Continue development | [Current status](PROGRESS.md) · [Training Studio](docs/training_studio.md) |
 
 ## First-time setup
 
-With Python 3.12, uv, Make, Docker Compose v2, Node.js 24 and npm installed, start Docker and run `make setup-all` from the repository root. This initializes the database and demo accounts and installs both dependency sets. Start `uv run --locked python -m scripts.serve` and `npm --prefix frontend run dev` in separate terminals. This starts the local application without private model weights. The separate setup steps below cover backend-only use and model-enabled runs.
-
-## Run the backend
-
-Use Python 3.12, uv, Make and Docker Compose v2 or later with Docker running. From the repository root run
+Start Docker and install Python 3.12, uv, Make, Docker Compose v2, Node.js 24 and npm. Run all commands from the repository root. The examples use a POSIX shell.
 
 ```sh
-make backend
+make setup-all
 ```
 
-This initializes local secrets once, starts PostgreSQL 17 with pgvector on loopback port 55432, applies Alembic migrations, seeds two organizations, then starts one worker and the API. The API listens on [127.0.0.1:8000](http://127.0.0.1:8000/docs). Check [readiness](http://127.0.0.1:8000/health/ready) and [OpenAPI](http://127.0.0.1:8000/openapi.json). Stop the API and worker with Ctrl+C. Use `docker compose stop db` to stop the database while preserving the volume.
+This installs dependencies, initializes local secrets, starts PostgreSQL 17 with pgvector on port 55432, applies migrations and seeds two demo organizations. Start the API and the web app in separate terminals.
 
-- Fresh local demos generate unique random 20-byte credentials (no hardcoded default password) stored in ignored `data/demo-accounts.json` (`0600`). Existing installations keep their credentials across restarts. Both administrators have upload and Finance access. Each tenant also has an `.analyst` with staff access and a `.finance` reader with both groups. No customer files are seeded.
-- The ignored `.env` holds independent owner, API, worker and JWT secrets. See [.env.example](.env.example) for names and defaults. Keep these files private. Database role passwords initialize once on an empty volume. Changing environment values alone does not rotate credentials.
-- Use `ESG_DB_PORT` for a different local port. Internal database host and name default to `127.0.0.1` and `esg`. Keep the demo on loopback. The setup has no TLS termination, antivirus or managed encryption at rest.
+| Terminal 1 · choose one command | What it enables |
+|---|---|
+| `make backend` | Start here for a fresh clone. Keyword search, extractive answers and calculations work without model files. |
+| `make rag` | Hybrid retrieval with BGE embeddings and local Qwen inference using the shared SFT V1 adapter. Complete the [model setup](#enable-local-rag) first. |
+| `ESG_ENABLE_SHARED=true make rag` | Also makes 1,165 shared ESG training passages searchable by all signed-in users. Use only where everyone has permission. |
+
+**Terminal 2** runs the web app in all three modes.
+
+```sh
+npm --prefix frontend run dev
+```
+
+Open [ESG Copilot](http://127.0.0.1:3000). Check [API readiness](http://127.0.0.1:8000/health/ready) and [Swagger UI](http://127.0.0.1:8000/docs). Sign in as `admin` using the generated password in `data/demo-accounts.json`. The seed creates accounts and empty datasets. Upload documents before asking organization-specific questions.
+
+## Enable local RAG
+
+The tested inference path uses Apple Silicon with Metal. In a clean checkout, restore the authorized reviewer package’s `data/` folder at the repository root. Keep it outside Git. For model inference, verify that `data/artifacts/sft/esg-sft-20261222-200057/` contains both `adapter_config.json` and `adapter_model.safetensors`. Shared search also requires `data/training/521d39b01a6bc145/esg_cpt.zip`. See [model prerequisites](docs/local_inference.md) for the pinned revisions and diagnostic pack.
+
+Stop a running backend with Ctrl+C before switching modes. Run the following once with internet access to install the inference dependencies and fetch the public base model and encoder. The base model download is approximately 3.1 GB.
+
+```sh
+uv sync --locked --group inference
+uv run --locked --group inference python -m ml.inference.assets
+uv run --locked --group inference python -m ml.inference.embeddings
+```
+
+Start **one** backend from the table above. For the full authorized demo, run this in terminal 1.
+
+```sh
+ESG_ENABLE_SHARED=true make rag
+```
+
+If documents were uploaded before embeddings were enabled, run this once in a third terminal with the database running.
+
+```sh
+uv run --offline --locked --group inference python -m scripts.backfill_vectors
+```
+
+In **Copilot**, select **Shared library** and **Shared ESG model**, then ask “What are Scope 2 emissions?” Expand **Answer trace**. The source selector controls where evidence comes from. The model selector controls which generator is available. A `shared_model` response used the adapter. A calculator or extractive response can still be correct. See [grounded chat](docs/grounded_chat.md) for fallback behavior.
+
+## Local configuration and shutdown
+
+- Both backend commands start one API and one ingestion worker. Stop the two service terminals with Ctrl+C, then run `docker compose stop db` to preserve the database volume.
+- The ignored `.env` holds database and JWT secrets. See [.env.example](.env.example) for defaults. Use `ESG_DB_PORT` to change the database port. Existing volumes retain their database passwords. Keep the demo on loopback because it has no TLS termination.
+- To reproduce the assignment, upload the six general documents to Staff and the carbon budget memo to Finance. Exclude the starter questions and README. For a [Pune calculation](docs/grounded_chat.md#reproduce-the-assignment-calculation), include India in the request unless the tenant has a verified `ESG_FACILITY_REGIONS` default.
 
 ## Run the web workspace
 
-Keep `make backend` or `make rag` running. With Node.js 24 and npm installed, open a second terminal in the repository root.
-
-```sh
-cd frontend
-npm ci
-npm run dev
-```
-
-Open [ESG Copilot](http://127.0.0.1:3000). Use the generated local credentials above. Start with the admin account to upload a document to Staff or Finance. Wait for Ready, search or inspect the extracted text, then open Copilot. CSV data starts after the header on the CSV sheet. Use the workbook tab name for XLSX. Select a citation to reopen the cleaned source. Shared search in chat appears only when enabled. Use a reader account to verify the narrower controls.
+Use the admin account to upload a document to Staff or Finance. Wait for Ready, search or inspect the extracted text, then open Copilot. CSV data starts after the header on the CSV sheet. Use the workbook tab name for XLSX. Select a citation to reopen the cleaned source. Shared search in chat appears only when enabled. Use a reader account to verify the narrower controls.
 
 The dashboard counts accessible document versions, ready versions and personal conversations. Refresh the dashboard to update counts. The Documents tab polls pending jobs automatically. The library keeps existing versions. Admins can soft-delete a version. Original binary viewing and physical purge remain pending.
 
@@ -47,7 +78,14 @@ Open [Training Studio](http://127.0.0.1:3000/#studio) as an admin. Read the [wor
 
 ### Web checks
 
-Run `npm run check` and `npm run build` in frontend. For the synthetic browser test, first run `make setup` from the repository root and leave ports 8000 and 3198 free. Run `npm test` in frontend with Google Chrome installed. It uses a temporary PostgreSQL database and a production Next.js build. The test signs in, uploads a synthetic file, searches, checks citations and persistent feedback, deletes its conversation and checks a second tenant. No customer documents or model training are needed.
+Stop the development server before building.
+
+```sh
+npm --prefix frontend run check
+npm --prefix frontend run build
+```
+
+For the synthetic browser test, first run `make setup` from the repository root and leave ports 8000 and 3198 free. Run `npm --prefix frontend test` with Google Chrome installed. It uses a temporary PostgreSQL database and a production Next.js build. The test signs in, uploads a synthetic file, searches, checks citations and persistent feedback, deletes its conversation and checks a second tenant. No customer documents or model training are needed.
 
 ## Exercise the API
 
@@ -63,7 +101,7 @@ The optional POST `/api/search/preview` takes the same input and returns citatio
 
 Start a saved thread with `POST /api/conversations` and send turns to `POST /api/conversations/{id}/messages`. See the [history, follow-up and feedback examples](docs/grounded_chat.md#saved-conversations).
 
-See the [runnable examples](docs/grounded_chat.md) for `POST /api/calculations`, `POST /api/chat` and `POST /api/chat/stream`. With the verified local assets, `make rag` starts the API and ingestion worker with the optional BGE encoder and Qwen adapter. The default `make backend` uses lexical retrieval and extractive excerpts. Both modes support deterministic calculations. The shared corpus is separately opt-in for approved internal use.
+See the [runnable examples](docs/grounded_chat.md) for `POST /api/calculations`, `POST /api/chat` and `POST /api/chat/stream`.
 
 ## Verification
 
@@ -90,7 +128,7 @@ Your chat activity covers saved organization-only turns visible to your account.
 
 In Documents, open a ready version. When another ready version with the same filename is loaded in the same dataset, use **Compare with** and **View text** to read the same page or sheet and row side by side. Load older versions first if necessary. Comparisons use cleaned text. Both uploads remain searchable.
 
-See [AI assistance and review](AI_USAGE.md) for the disclosure and human review checklist.
+See [AI assistance and review](AI_USAGE.md) for implementation responsibilities, decisions and examples of changes made after testing.
 
 See the [local load test and scaling plan](SCALING.md) for reproduction steps, measurements and limitations.
 

@@ -1,40 +1,32 @@
-# Private Delivery & Submission Checklist
+# Submission evidence and delivery checklist
 
-**Date:** 24 December 2026<br>
-**Rule:** Do **not** upload, publish, or distribute private customer data, held-out evaluation cases, secrets, or raw model weights in Git or public links. No download links are invented here.
+The [public repository](https://github.com/nirajcx/esg-knowledge-copilot) returned main revision `2f043ee` on an anonymous read during the review. That check predates this documentation update. Send the final revision and the restricted file links to the reviewers. Repository access alone does not provide private data or model weights.
 
-## A. Repository & Setup
-- [ ] Developer reviews, stages, commits, and pushes unstaged changes on `main`.
-- [ ] Grant hiring team access to the private Git repository.
-- [x] Verified [setup](../README.md) from a source-only copy with cached dependencies, an isolated Docker database, `make setup-all`, API readiness, tests and frontend build.
-- [x] Confirmed `.env`, `data/`, `*.safetensors`, `*.pt`, `*.zip`, and evaluation outputs are **not** tracked (`git status`, `git ls-files`).
+## Appendix D and section 2.5
 
-## B. Required Documents (Appendix D.2)
-- [x] [README.md](../README.md) — setup, API examples, honest submission status.
-- [x] [ARCHITECTURE.md](../ARCHITECTURE.md) — diagram, decisions, boundaries.
-- [x] [SCALING.md](../SCALING.md) — local load test results, capacity plan, cost estimate.
-- [x] [SECURITY.md](../SECURITY.md) + [submission_security_checklist.md](submission_security_checklist.md) — OWASP Web/API/LLM Top 10.
-- [x] [KNOWLEDGE_BASE.md](../KNOWLEDGE_BASE.md) — sources, splits, digests, rights constraints.
-- [x] [TRAINING.md](../TRAINING.md) — Smoke, Stage A CPT, Stage B SFT, and synthetic Colab T4 tenant recovery metrics.
-- [x] [docs/evaluation.md](evaluation.md) — 50-case API regression, `replay_guard`, `benchmark-v2` dev + historical one-shot holdout, and zero-training `FORMAT_LINE` prompt ablation.
-- [x] [docs/assignment_compliance_matrix.md](assignment_compliance_matrix.md), [docs/final_project_report.md](final_project_report.md), [docs/interview_preparation.md](interview_preparation.md), [docs/demo_walkthrough.md](demo_walkthrough.md), [docs/video_narration.md](video_narration.md).
-- [ ] Human review & sign-off of [AI_USAGE.md](../AI_USAGE.md).
+| Deliverable | Evidence | Status at review |
+|---|---|---|
+| Repository and history | [Source tree](https://github.com/nirajcx/esg-knowledge-copilot) | Public read verified. Confirm the delivered revision after publishing the documentation. |
+| Setup | [README](../README.md#first-time-setup), [Makefile](../Makefile) | One setup command, then two service commands. |
+| Architecture | [Architecture](../ARCHITECTURE.md) | Diagram, trust boundaries, alternatives and trade-offs. |
+| Data model and API | [Entity diagram, requests and responses](data_model_and_api.md), [OpenAPI](openapi.json) | 49 paths. Live Swagger is available at /docs. |
+| Scaling | [Benchmark driver](../load_testing/benchmark.py), [results](../SCALING.md) | Local measurements. Production targets remain unverified. |
+| Security | [OWASP mappings](../SECURITY.md), [review record](submission_security_checklist.md) | Ten API and ten LLM risk entries with gaps. No certification claim. |
+| Evaluation | [Results](evaluation.md), reviewer ZIP under data/evaluation | 50 questions, including the ten starter questions, exceed both thresholds of 25 and 40. Base and SFT outputs cover both application and closed-book runs. |
+| Sources | [Inventory](../KNOWLEDGE_BASE.md) | Nine assignment members and 25 distinct shared source files. |
+| Training | [Training](../TRAINING.md) | Before and after results, adapter configuration, time, memory and recovery. |
+| Trained files and training inputs | [Manifest](artifact_delivery_manifest.md), private archive | Shared adapters and training packs plus synthetic recovery example. Base model fetched separately. Confirm rights and delivery. |
+| AI assistance | [Disclosure](../AI_USAGE.md) | Developer to confirm wording and responsibility before submission. |
+| Limitations and plan | [Project report](final_project_report.md), [capacity plan](../SCALING.md#capacity-plan) | Local demo scope, measured gaps and next steps. |
+| Optional recording | Developer reports recording complete | Attach separately and verify playback and visibility. |
 
-## C. Verification
+## Final handoff
 
-- [x] [Verification record](final_submission_audit.md) covers local tests, frontend checks, migrations and the private artifact review.
-- [x] [Evaluation evidence](evaluation.md) distinguishes automated checks, AI-assisted review, developer 104-response grades, and deferred independent review.
-- [x] [Artifact manifest](artifact_delivery_manifest.md) records verified SHA-256 digests for training packs, adapters, `benchmark-v2` bundle/runs, and prompt-ablation runs.
-- [ ] After the last commit/push, confirm the delivery revision and private handoff package against the [artifact manifest](artifact_delivery_manifest.md).
+- [ ] Confirm the AI disclosure and third-party redistribution permissions for data and adapters.
+- [ ] Publish the reviewed documentation and check links in the revision actually sent.
+- [ ] Share the report, recorded walkthrough and approved reviewer archive. Grant access to intended reviewers only for artifacts. Test downloads and the archive checksums from a receiving account.
+- [ ] Inspect the recording for credentials, private tabs and confidential material. Keep raw grades, customer uploads, evaluation packs, weights and the video out of the public tree.
 
-## D. Private Artifact Delivery (Offline / Authorized Channel Only)
-- [ ] Confirm third-party license compliance for all included datasets and base model (`Qwen2.5-1.5B-Instruct` Apache 2.0, `BAAI/bge-small-en-v1.5` MIT).
-- [ ] Transfer the approved model files and training data through an authorized private channel. Verify the recipient can open the files and reproduce the manifest digests.
-- [ ] Deliver permitted test questions and paired results privately with the submission (do **not** reuse `benchmark-v2` holdout for tuning or commit raw evaluation data).
+## Separate production decision
 
-## E. Separate Release & Manual Colab Tasks
-
-- [x] Developer completed blinded grading on **104** Priority 4 response cards (preserved in [evaluation.md#developer-human-review](evaluation.md#developer-human-review); not independent).
-- [ ] **Deferred (`Pending`):** Independent human grades on a fresh unseen panel and the four Studio cases before any model release.
-- [x] [Shared-parent recovery](../TRAINING.md#shared-parent-recovery) verified from step 10 to step 12 on Colab T4.
-- [ ] Attach the separately generated report PDF and optionally record a 5–10 minute demo using [video_narration.md](video_narration.md).
+A wider model release needs a fresh independently graded panel, review of the remaining Studio cases and a validated operational environment. The [verification record](final_submission_audit.md) and [coverage matrix](assignment_compliance_matrix.md) distinguish these tasks from assignment delivery.

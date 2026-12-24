@@ -17,6 +17,12 @@ uv run --offline --locked --group inference python -m scripts.backfill_vectors
 
 Only for an internal environment in which **all** accounts may view the approved shared library, start with `ESG_ENABLE_SHARED=true make rag`. It requires the checksummed Stage A archive. This switch makes the 1,165 training passages readable by authenticated users. It is off by default. Validation data and the private evaluation pack stay outside retrieval. A missing or corrupt archive fails closed.
 
+## Reproduce the assignment calculation
+
+Upload the supplied facility workbook and factor CSV to the same accessible group. Ask "What were Pune Plant's Scope 2 emissions in April 2025 (location-based, India)?" The facility record has a city and no region. The explicit country selects IN. The evaluation fixture sets IN as a tenant default. A fresh installation may ask for clarification when the country is omitted.
+
+The supplied example uses 621,960 kWh multiplied by 0.71 kgCO2e/kWh, divided by 1,000. The result rounds from 441.5916 to 441.59 tCO2e. Inspect the facility, activity and factor citations. Never infer a country from a company name or copy another installation's tenant UUID.
+
 ## Reproduce a synthetic calculation
 
 Log in and upload the following two synthetic CSVs to the same permitted dataset using the [upload instructions](../README.md). Use a fresh dataset to avoid conflicting factor rows. Wait for both jobs to become ready.

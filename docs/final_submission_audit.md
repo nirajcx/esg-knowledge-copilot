@@ -4,13 +4,13 @@
 
 ## Original inputs
 
-Original brief `PS_Assignment_Enterprise_Domain_Foundation_Model_Knowledge_Copilot.docx` (`SHA-256: c710f845970a516bdf9d4ff30f9525256b9799e7b20c1b92627853c4ad0e435a`) and `PS_Assignment_Ref_Files.zip` (`SHA-256: 1baa39edc9666f94c449ef0d2a9cd8b17713ca36054b8d04b23ac71200a2238c`, all 9 members verified), compared against working tree through commit `cc091c6` and the [shared-parent recovery verification](../TRAINING.md#shared-parent-recovery).<br>
+Original brief `PS_Assignment_Enterprise_Domain_Foundation_Model_Knowledge_Copilot.docx` (`SHA-256: c710f845970a516bdf9d4ff30f9525256b9799e7b20c1b92627853c4ad0e435a`) and `PS_Assignment_Ref_Files.zip` (`SHA-256: 1baa39edc9666f94c449ef0d2a9cd8b17713ca36054b8d04b23ac71200a2238c`, all 9 members verified), compared against working tree through commit `2f043ee` and the [shared-parent recovery verification](../TRAINING.md#shared-parent-recovery).<br>
 
 ## Checks performed
 
 | Check | Command / Scope | Measured Result |
 |---|---|---|
-| Ruff lint & formatting | `uv run --locked ruff check . && uv run --locked ruff format --check .` | **Passed** (`183 files already formatted`) |
+| Ruff lint & formatting | `uv run --locked ruff check . && uv run --locked ruff format --check .` | **Passed** (`184 files already formatted`) |
 | Default backend/ML suite | `uv run --locked pytest -q` | **`395 passed, 35 skipped`** (includes `test_dev_failure_regressions`, `test_verification_controls`, `test_multi_document_grounding`, `test_production_readiness`, `test_benchmark_v2`) |
 | PostgreSQL integration suite | `ESG_TEST_POSTGRES=1 uv run --locked pytest -q` | **`426 passed, 4 skipped`** (full isolated PostgreSQL run) |
 | Archived guard replay | `uv run --offline --locked python -m ml.evaluation.replay_guard` | **`20/20` controls, `0/10` neg leaks**, `10/10` single, `3/10` multi repair (V3 & V4) |
@@ -22,8 +22,8 @@ Original brief `PS_Assignment_Enterprise_Domain_Foundation_Model_Knowledge_Copil
 | OpenAPI contract | `create_app().openapi()` | **OpenAPI 3.1.0, `49` paths** |
 | Original reference integrity | SHA-256 on Downloads DOCX & ZIP | **Exact match** (`c710f845...435a` and `1baa39ed...238c`; all 9 ZIP members verified) |
 | Lockfile and package audit | uv lock, pip-audit, npm audit | See [security review](../SECURITY.md#dependency-review) |
-| Repository scope | Tracked path inventory | 210 files including the recording script. Private data, weights and notebook exports stay outside Git. |
-| Tracked markdown links | All `34` Markdown files including [video_narration.md](video_narration.md) | **`0` broken links** |
+| Repository scope | Tracked path inventory | 210 tracked files at 2f043ee. Private data, weights and notebook exports stay outside Git. |
+| Tracked markdown links | Markdown files including [video_narration.md](video_narration.md) | **`0` broken links** |
 
 ## Reproduction and scope
 

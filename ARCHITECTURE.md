@@ -21,6 +21,18 @@ flowchart LR
   SFT -->|verified adapter| Model
 ```
 
+See the [entity relationships, API examples and offline contract](docs/data_model_and_api.md) for the database and HTTP interfaces.
+
+## Design decisions and alternatives
+
+| Decision | Alternative considered | Reason and cost |
+|---|---|---|
+| Lease ingestion jobs in PostgreSQL | Parse files inside the upload request | Slow extraction can outlast an HTTP request. The worker can retry a failed lease, but users must wait for Ready. |
+| Keep permitted passages and vectors in PostgreSQL | Maintain a separate vector service | One transaction can enforce the same visibility rules for text and embeddings. Exact scans become expensive as a tenant grows. See [measured limits](SCALING.md). |
+| Compute emissions from structured records with Decimal | Ask the generator to calculate a total | Explicit inputs make unit conversion and rounding reproducible. Missing or conflicting metadata can require clarification. |
+| Verify a complete draft before streaming it | Stream each generated token immediately | An unsupported draft can be withheld before display. Verification increases time to first content. |
+| Share a pinned base and load small adapters | Store a full model per organization | Adapters reduce storage and switching costs. The service must check parent compatibility, authorization and active version on each request. |
+
 ## Web workspace
 
 The [Next.js route handler](frontend/app/api/%5B...path%5D/route.ts) forwards an explicit set of methods and paths to loopback FastAPI. It exchanges a login response for an HttpOnly, SameSite Strict session cookie. Writes require the local HTTP origin and a custom header. Logout clears the browser cookie and other open tabs reload on session changes. Tokens remain valid on the server until expiry. This local HTTP setup requires TLS, secure cookies, a trusted deployment origin and revocation controls before hosting.

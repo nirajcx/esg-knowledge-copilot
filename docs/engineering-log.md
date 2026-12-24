@@ -230,3 +230,9 @@ Review caught two discrepancies. Citation repair was comparing prompt tags with 
 ## Shared-parent checkpoint recovery
 
 Run B finished before the first ten-update checkpoint. A separate synthetic run used a planned pause and a second notebook to restore the shared-parent adapter and optimizer. Local verification compared the checkpoint digest and the entire loss prefix before accepting the [final candidate](../TRAINING.md#shared-parent-recovery).
+
+## Pune region in the live demo
+
+The assignment calculation asked for clarification in the UI while the isolated benchmark returned a number. The workbook supplied the facility city but omitted a region. The benchmark injected an IN default for its test tenant. The live calculator had no such default. The developer reproduced the difference through Copilot. A read-only calculator check with an explicit country then returned 441.59 tCO2e.
+
+After checking the demo facilities, a local Contoso-only setting supplied IN. The original question then returned three sources and the recorded region origin was `tenant_default`. No global country fallback was added. The [reproduction guide](grounded_chat.md#reproduce-the-assignment-calculation) uses an explicit country for fresh installs.
