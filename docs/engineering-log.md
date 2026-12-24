@@ -549,3 +549,11 @@ Replayed the 54 private synthetic drafts with identical evidence and no new gene
 ### Priority 4 pre-commit review
 
 A passive deadline could be mistaken for an approving person. An approval of a different budget could also pass on the shared noun alone. Reject common deadline expressions after “by” and require coverage of the requested object terms. Added three synthetic regression cases. Re-scoring the saved 54 drafts reproduced the latest aggregate results, with 12/12 reference controls accepted. The default suite passed 277 tests with 24 skips. Targeted PostgreSQL checks passed 20 with two skips. English role matching remains heuristic.
+
+## Priority 5 · Human review preparation
+
+Built a private offline form for 54 generator responses and 50 identical API pairs. Identical pairs share one explicit human grade. A synthetic browser test caught an inverted export condition. After correction, incomplete export was blocked, saved progress survived reload and the completed export preserved all synthetic decisions. The production review form is blank. No human scores have been reported.
+
+### Priority 5 · AI-assisted assessment
+
+The developer requested AI grading. Kept the original human packets blank and saved separate private AI decisions and rationales for 54 generator outputs and 50 identical API pairs. Verified the packet fingerprint and complete boolean coverage before scoring. The three-criterion generator counts were 12/18 base, 11/18 v1 and 9/18 v2. API content passed 49/50, falling to 47/50 with expected status required. See [review criteria and limits](evaluation.md#priority-5--ai-assisted-development-review). Zero API generator calls and absent independent grades still block a release claim.

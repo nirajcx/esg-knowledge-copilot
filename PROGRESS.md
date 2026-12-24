@@ -229,3 +229,11 @@ Added question-aware model draft checks to chat and Studio. [Replay and limitati
 ## 24 December 2026 · Priority 4 regression checks complete
 
 The role mismatch and linked measurement rejection are resolved on the development pack. The fresh three-way run blocked the known false positive and accepted 12/12 supplied reference controls. The paired API benchmark reproduced 39/40 complete answerable cases with no generator calls. See [evaluation](docs/evaluation.md) and [engineering log](docs/engineering-log.md). Independent evaluation and human grades remain pending. Keep the live adapter unchanged.
+
+## Priority 5 started · Human decisions pending
+
+Prepared the [offline grading workflow](docs/evaluation.md#priority-5--offline-human-review) for 68 development questions and 104 response cards. No real grades are prefilled. Independent review and a fresh challenge remain pending.
+
+## Priority 5 · AI-assisted grading recorded
+
+All 104 development response cards received separate AI assessments. [Results and limitations](docs/evaluation.md#priority-5--ai-assisted-development-review) are recorded. Human grades remain blank and no publication was authorized.

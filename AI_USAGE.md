@@ -20,3 +20,7 @@ Gemini assisted with the registry, grading, deletion and documentation changes. 
 ## Final integration
 
 Antigravity assisted with tenant inference, citation checks, evaluation scheduling, dashboard changes and submission materials. Codex reviewed the integration and corrected queued grading, the browser baseline fixture, mobile overflow and test pacing. Independent grading and developer sign-off remain outstanding.
+
+## Priority 5 grading disclosure
+
+Codex assessed the 104 development response cards against supplied evidence at the developer's request. These are AI judgments, with prior knowledge of the project and earlier failure analysis. The human forms remain ungraded. The [AI-assisted review](docs/evaluation.md#priority-5--ai-assisted-development-review) is separate from independent human evaluation and cannot authorize release.
