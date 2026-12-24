@@ -45,6 +45,8 @@
 | `esg-sft-v4-20261224-080415/adapter_config.json` | 979 | `9e55b184d172b9bc93880a92b12806b318d609901de8b157ed0d01af05eef0f4` | Experimental V4 LoRA config |
 | `tenant-run-b-shared-sft.zip` | 16,201,604 | `e8a7f9e411c744fbc24880c3160fc7b765e60ff7732fc5147da391a69170d25d` | Synthetic `shared_sft` Run B |
 | `resume.pt` | 13,210,239 | `a8e030adcbcc8e0cfdcc9d008274fd976f5e3222297ff0d9b08725fe88b1cdd6` | Run B checkpoint, digest only |
+| `NB04-step10.zip` | 16,194,034 | `5ce597ef6a6edbef34c16c7679a1988a8eed29eb9aa862203fbaab0635cb0f8d` | Shared-parent recovery, partial |
+| `NB04-final12.zip` | 16,193,365 | `f48334bbc345f6df0e5b16714b15ba595d6f11d6e9d1fbcd643a387dbed65a76` | Shared-parent recovery, final candidate |
 
 The experimental SFT v2 ZIP `esg-sft-v2-20261224-051448.zip` is 4,104,036 bytes. Local SHA-256 is `26a5a0c75fc606435a1bc1d2d5143e8bbfebdf0a6d2ec0983bbf529150f48876`. Adapter SHA-256 is `75b604321727195ae12391f729e51d715a8f1a39869b63cc1c530f3fa345c821`. No v2 optimizer recovery file is available locally.
 

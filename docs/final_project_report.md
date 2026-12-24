@@ -86,7 +86,7 @@ Supported formats: **PDF, DOCX, XLSX, CSV, TXT, and Markdown** up to 12 MiB.
 ## 5. Continued Pretraining (Stage A CPT)
 
 Shared domain adaptation trained on a free **Colab Tesla T4** using Qwen/Qwen2.5-1.5B-Instruct (`989aa798...a306`, 4-bit NF4 QLoRA, `r=8`, `alpha=16`, `q_proj`/`v_proj`, **`1,089,536` trainable parameters = `0.0705%`**).
-- **Dataset (`521d39b01a6bc145`):** `2,714` candidates filtered (removing templates, unsafe/noisy chunks, 20-word overlaps, and excess EU text) to **`1,165` train / `290` validation** passages across 24 public-domain/authorized ESG sources (see [KNOWLEDGE_BASE.md](../KNOWLEDGE_BASE.md)).
+- **Dataset (`521d39b01a6bc145`):** `2,714` candidates filtered (removing templates, unsafe/noisy chunks, 20-word overlaps, and excess EU text) to **`1,165` train / `290` validation** passages across 24 selected public ESG sources (redistribution rights require separate review) (see [KNOWLEDGE_BASE.md](../KNOWLEDGE_BASE.md)).
 - **Measured result (`esg-cpt-20261222-192632`):** `146` updates in `301.4s`, peak VRAM `3.17 GiB`. Token-weighted validation loss **`2.5951 → 2.5149`** (`-3.09%`); perplexity **`13.3984 → 12.3660`** (`-7.71%`). Reload matched exactly on `37,423` targets.
 
 ---
@@ -95,14 +95,15 @@ Shared domain adaptation trained on a free **Colab Tesla T4** using Qwen/Qwen2.5
 
 All training ran interactively on free **Colab Tesla T4** GPUs (zero local training; weights stored outside Git).
 
-| Run | Data / Config | Updates / Time / VRAM | Val Loss (Before → After) | Single (`10`) | Multi Raw (`10`) | Notes |
+| Run | Data / Config | Updates / Time / VRAM | Loss (shared validation or tenant training, first → last) | Single (`10`) | Multi Raw (`10`) | Notes |
 |---|---|---:|---:|---:|---:|---|
 | SFT V1 (`d747c663...`) | `2,077` train / `247` val (`92.4%` workbook targets) | `260` / `847.7s` / `3.02 GiB` | `1.3815 → 0.5661` | — | — | Live default adapter; paraphrased prose |
 | SFT V2 (`027bd65c...`) | `297` train / `46` val | `38` / `92.7s` / `2.86 GiB` | `0.5699 → 0.4688` | `0/10` | `0/10` | Over-copied base |
 | SFT V3 (`5ea3e98b...`) | Token-weighted, `lr=5e-5`, `3 ep` | `241` / `419.1s` / `2.20 GiB` | `0.5745 → 0.1204` | **`10/10`** | `0/10` | `5/10` orig. guard leaks (`0/10` revised) |
 | SFT V4 (`5ea3e98b...`) | Equal per-example loss, `lr=5e-5`, `3 ep` | `241` / `444.9s` / `2.20 GiB` | `0.5745 → 0.0752` | **`10/10`** | `0/10` | `near_match` loss `1.790 → 0.155`; `3/10` orig. leaks (`0/10` revised) |
 | Tenant `fresh_base` (`068f71ec...`) | `12` synthetic *Nova Plant* QA | `12` / `30.58s` | `0.3313 → 0.3685` | N/A | N/A | Verified step-10 runtime restart recovery |
-| Tenant Run B (`dd157eae...`) | `8` synthetic QA, **`shared_sft`** parent, NB04 `7276eb7e...` | `8` / `18.1s` / `2.002 GiB` | `0.1326 → 0.0754` | N/A | N/A | `Lineage Intact`; **cross-session resume NOT yet re-tested** |
+| Tenant Run B (`dd157eae...`) | `8` synthetic QA, **`shared_sft`** parent, NB04 `7276eb7e...` | `8` / `18.1s` / `2.002 GiB` | `0.1326 → 0.0754` | N/A | N/A | Parent lineage verified in the initial trial |
+| Tenant recovery (`d0c796d2…`) | 12 synthetic examples, shared SFT v1 | 12 / 38.59 s / 2.002 GiB | 0.185182 → 0.015945 | N/A | N/A | [Resumed from step 10](../TRAINING.md#shared-parent-recovery) with all prior losses preserved |
 
 **Prompt comparison without retraining ([prompt_ablation.py](../ml/evaluation/prompt_ablation.py)):**
 Keeping `SYSTEM` **identical** (in-distribution for LoRA) and appending one trailing user `FORMAT_LINE` (`"Format: Quote each supporting sentence verbatim followed immediately by [S1] or [S2]. If unsupported, reply exactly: NOT_FOUND"`) increased raw support matches across 112 model responses to 56 development questions (`V1`/`V4` × `bv2_dev`/`archived_dev`):
@@ -127,7 +128,7 @@ Keeping `SYSTEM` **identical** (in-distribution for LoRA) and appending one trai
 - **Database isolation:** Transaction-local `identify(db, actor)` binds PostgreSQL RLS policies for `esg_api` (cannot read raw file bytes, modify audit logs, or alter permissions). Composite foreign keys prevent cross-tenant joins across `datasets`, `source_files`, `passages`, `conversations`, `chat_turns`, `feedback_reviews`, and `chat_usage_events`.
 - **Feedback & analytics privacy:** `feedback_reviews` (`0009`) anchors mixed-source turns to `finance` over `staff`, strips `owner_id` from admin APIs, and converts accepted items only into **`pending`** drafts (no auto-training). `chat_usage_events` (`0010`) stores scalar telemetry only (zero prompt/answer/source text).
 - **Multi-adapter serving:** Immutable SHA-256 adapter store (`data/tenant_adapters/`), bounded LRU (`max_loaded_adapters=4`), single-lock MPS serialization, explicit eviction on rollback/retire/cancel/delete.
-- **Hygiene:** Local dependency scans previously recorded `0` known vulnerabilities across Python/frontend lockfiles (re-verify Colab separately); `209` tracked files contain `0` private artifacts, `0` secrets, and `0` `/Users/` paths. See [SECURITY.md](../SECURITY.md).
+- **Hygiene:** Earlier dependency scans covered the local lockfiles. Recheck the hosted notebook environment separately. See [SECURITY.md](../SECURITY.md).
 
 ---
 
@@ -169,7 +170,7 @@ Keeping `SYSTEM` **identical** (in-distribution for LoRA) and appending one trai
 
 1. **No production-ready claim:** Prototype lacks TLS termination, OIDC/MFA, antivirus scanning, encrypted object storage, physical blob purge, distributed rate limiting, and sustained multi-node GPU load testing.
 2. **Model behavior limits.** Ordering restored V4 reversed-input support from 5/16 to 13/16 on development questions. Four archived comparison prompts retained input-order sensitivity on ties. V4 still abstained incorrectly twice in five single-document cases.
-3. **Unverified NB04 cross-session recovery:** Revised `shared_sft` Notebook 04 (`7276eb7e...`) ran 8 updates on T4 and produced a checkpoint, but cross-session resume after step 10 has only been verified on the earlier `fresh_base` notebook (`977276e2...`).
+3. **Recovery scope.** The synthetic T4 run demonstrated checkpoint continuity. Tenant answer quality still requires separate evaluation.
 4. **Deferred independent grading:** No external reviewer was available; developer grades (`104` cards) cannot substitute for independent grading.
 5. **AI-authored synthetic benchmarks:** `benchmark-v2` (`60` cases) is labeled `ai_authored_synthetic` (`human_reviewed: false`).
 6. **`overview` RLS scaling:** `3,000`-row `overview` latency (`434.4 ms`) requires `EXPLAIN ANALYZE` + indexing without weakening RLS.
@@ -178,9 +179,9 @@ Keeping `SYSTEM` **identical** (in-distribution for LoRA) and appending one trai
 
 ## 13. Roadmap
 
-- **Mandatory before release / submission:** Independent human review on a **fresh unseen panel** (do not reuse `benchmark-v2` holdout), fix `overview` RLS plan at `3,000+` rows, developer sign-off of [AI_USAGE.md](../AI_USAGE.md), commit/push review, and authorized private artifact handoff.
-- **Manual Colab GPU tasks:** (a) Cross-session resume verification (`>10` updates) on revised `04_tenant_adapter.ipynb`; (b) future SFT V5 experiment with broader negative, reversed-order, and multi-document training data (and `FORMAT_LINE` aligned in training prompts).
-- **Optional enhancements:** DPO/RLHF preference tuning from reviewed feedback, on-premises installer packaging, external PDF export and recorded video walkthrough ([demo_walkthrough.md](demo_walkthrough.md)).
+- **Before submission** review the AI disclosure, verify distribution permissions and provide private repository and artifact access.
+- **Before model release** obtain independent grades on a fresh panel. Validate sustained load and address dashboard latency before deployment.
+- **Optional enhancements:** DPO/RLHF preference tuning from reviewed feedback, on-premises installer packaging, a recorded video walkthrough ([demo_walkthrough.md](demo_walkthrough.md)).
 
 ---
 *Navigation:* [README](../README.md) · [Architecture](../ARCHITECTURE.md) · [Compliance Matrix](assignment_compliance_matrix.md) · [Verification Audit](final_submission_audit.md) · [Evaluation Record](evaluation.md) · [Delivery Manifest](artifact_delivery_manifest.md) · [AI Disclosure](../AI_USAGE.md)

@@ -226,3 +226,7 @@ Factor lookups now check company qualifiers, the mass unit, gas and denominator.
 Reversing retrieved sources degraded V4 support. For two records the service now scores clause alignment with topic words and Scope numbers. A tie keeps retrieval order. The model sees synthetic record numbers in prompt order. The application maps citations back to the caller before checking years and numbers. Real document locations remain unchanged.
 
 Review caught two discrepancies. Citation repair was comparing prompt tags with the original order, and the experiment renumbered synthetic records while serving retained stale positions. The experiment, generator benchmark and serving path now use one prompt builder. The [ordering comparison](evaluation.md#h-canonical-evidence-ordering--order-invariance-controls-24-december-2026--holdout-not-accessed) separates reversed-input recovery from normal-order performance.
+
+## Shared-parent checkpoint recovery
+
+Run B finished before the first ten-update checkpoint. A separate synthetic run used a planned pause and a second notebook to restore the shared-parent adapter and optimizer. Local verification compared the checkpoint digest and the entire loss prefix before accepting the [final candidate](../TRAINING.md#shared-parent-recovery).

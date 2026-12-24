@@ -4,7 +4,7 @@ A local workspace for answering ESG questions with checkable sources. The FastAP
 
 | If you want to… | Start here |
 |---|---|
-| Understand the design and results | [Project report](docs/final_project_report.md) · [Architecture](ARCHITECTURE.md) · [Demo script](docs/demo_walkthrough.md) |
+| Understand the design and results | [Project report](docs/final_project_report.md) · [Architecture](ARCHITECTURE.md) · [Demo & video script](docs/demo_walkthrough.md) · [5½-minute narration](docs/video_narration.md) |
 | Review the take-home requirements | [Coverage matrix](docs/assignment_compliance_matrix.md) · [Verification](docs/final_submission_audit.md) · [Handoff checklist](docs/submission_checklist.md) |
 | Trace a technical decision | [Engineering log](docs/engineering-log.md) · [Sixteen case investigations](problems_and_ans.md) |
 | Continue development | [Current status](PROGRESS.md) · [Training Studio](docs/training_studio.md) |
@@ -102,7 +102,7 @@ See the [security review](SECURITY.md) for trust boundaries, current controls an
 
 **Synthetic test coverage.** Browser tests use synthetic adapter envelopes, reports and grading fixtures. Publishing changes a real database pointer and persists verified adapter weights in the local immutable store (`data/tenant_adapters/`). On `/api/chat`, accepted verified tenant generation reports `serving_mode: "tenant_adapter"` (`"shared_model"` for the shared adapter); fallback paths report `"extractive_only"`, `"fallback_extractive"`, `"calculator"`, or `"guard"` with `fallback_reason`. On `/api/releases`, registry availability is reported separately as `"lora_on_demand"` vs `"registry_only_extractive"`. Only accepted generated text receives a generator `model_version`.
 
-**Missing.** Independent human grading (deferred; developer completed blinded review of `104` Priority 4 cards), cross-session resume verification on revised Notebook 04 (`shared_sft`), recurring dependency scanning, [hosted multi-tenant capacity validation](SCALING.md), unattended GPU orchestration/scheduling (kept manual by project constraint), and physical blob purge remain open. Upgrade older databases with `uv run --locked alembic upgrade head`. Behavior examples are reviewed locally and excluded from the current GPU export. See the [security review](SECURITY.md) for dependency checks.
+**Missing.** Independent human grading (deferred; developer completed blinded review of `104` Priority 4 cards), recurring dependency scanning, [hosted multi-tenant capacity validation](SCALING.md), unattended GPU orchestration/scheduling (kept manual by project constraint), and physical blob purge remain open. Upgrade older databases with `uv run --locked alembic upgrade head`. Behavior examples are reviewed locally and excluded from the current GPU export. See the [security review](SECURITY.md) for dependency checks.
 
 **Measured limits & latest verified results.**
 - See the [verification record](docs/final_submission_audit.md) for test results, migrations and notebook checks.

@@ -9,7 +9,7 @@ The local demo is working. The shared and tenant training experiments are comple
 | Submit the prototype | Review AI-assisted changes, confirm redistribution rights and arrange private access. | [Submission checklist](docs/submission_checklist.md) |
 | Assess candidate quality | The [developer review](docs/evaluation.md#developer-human-review) is complete. Use the frozen development cases for further tuning. Independent grading is deferred because no reviewer is available. | [Evaluation protocol](docs/evaluation.md#priority-5--offline-human-review) |
 | Improve generation | Investigate missing evidence and incomplete two-record answers on development cases. | [Error analysis](docs/evaluation.md#guard-replay) |
-| Verify recovery | Use a new synthetic shared-parent run long enough to resume after update ten. | [Notebook 04 checklist](docs/colab_tenant_checklist.md) |
+| Prepare the demo | Show the verified shared-parent checkpoint recovery and the release gate. | [Recovery evidence](TRAINING.md#shared-parent-recovery) |
 | Assess deployment | Profile lexical indexing and test sustained mixed traffic in an authorized environment. | [Capacity plan](SCALING.md#capacity-plan) |
 
 ## Where to find the evidence

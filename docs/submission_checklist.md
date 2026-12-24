@@ -17,7 +17,7 @@
 - [x] [KNOWLEDGE_BASE.md](../KNOWLEDGE_BASE.md) — sources, splits, digests, rights constraints.
 - [x] [TRAINING.md](../TRAINING.md) — Smoke, Stage A CPT, Stage B SFT, and synthetic Colab T4 tenant recovery metrics.
 - [x] [docs/evaluation.md](evaluation.md) — 50-case API regression, `replay_guard`, `benchmark-v2` dev + historical one-shot holdout, and zero-training `FORMAT_LINE` prompt ablation.
-- [x] [docs/assignment_compliance_matrix.md](assignment_compliance_matrix.md), [docs/final_project_report.md](final_project_report.md), [docs/interview_preparation.md](interview_preparation.md), [docs/demo_walkthrough.md](demo_walkthrough.md).
+- [x] [docs/assignment_compliance_matrix.md](assignment_compliance_matrix.md), [docs/final_project_report.md](final_project_report.md), [docs/interview_preparation.md](interview_preparation.md), [docs/demo_walkthrough.md](demo_walkthrough.md), [docs/video_narration.md](video_narration.md).
 - [ ] Human review & sign-off of [AI_USAGE.md](../AI_USAGE.md).
 
 ## C. Verification
@@ -36,5 +36,5 @@
 
 - [x] Developer completed blinded grading on **104** Priority 4 response cards (preserved in [evaluation.md#developer-human-review](evaluation.md#developer-human-review); not independent).
 - [ ] **Deferred (`Pending`):** Independent human grades on a fresh unseen panel and the four Studio cases before any model release.
-- [ ] **Manual Colab T4:** Verify cross-session checkpoint resume (`>10` updates) on revised `04_tenant_adapter.ipynb` (`7276eb7e...20bd`) with `shared_sft`.
-- [ ] Optional: record a 5–10 minute screen recording following [demo_walkthrough.md](demo_walkthrough.md) and export [final_project_report.md](final_project_report.md) to PDF.
+- [x] [Shared-parent recovery](../TRAINING.md#shared-parent-recovery) verified from step 10 to step 12 on Colab T4.
+- [ ] Attach the separately generated report PDF and optionally record a 5–10 minute demo using [video_narration.md](video_narration.md).

@@ -180,3 +180,14 @@ Three additional authorized free **Tesla T4** runs completed with SHA-256 verifi
 *Note:* The equal per-example weighting ablation (V3 → V4) cut `near_match` validation loss **11.5×** (`1.790 → 0.155`) and `comparison` guard leaks in half (`4/6 → 2/6`). Remaining `0/10` unseen `NOT_FOUND` recall motivates testing more diverse negatives (`24` unique `EXTRA` train negatives). Cross-session resume on revised NB04 was not separately re-triggered in the 8-step `shared_sft` trial (step-8 `resume.pt` `a8e030ad...cdd6` created and verified).
 
 The V3/V4 negative counts above use the original guard. The [later replay](docs/evaluation.md#guard-replay) changed verification only. No weights changed.
+
+## Shared-parent recovery
+
+Run `d0c796d2-f7ec-4a87-8201-6f43dc1b169a` used private working copies of revision `7276eb7e…20bd` of Notebook 04. One copy paused after saving update 10. The second checked the partial checkpoint and optimizer step before continuing. We reserved three controls locally and exported 12 synthetic examples from four fictional documents for one conservative epoch with the verified shared SFT v1 parent.
+
+| Colab T4 report | Updates | Cumulative training time | Last training loss |
+|---|---:|---:|---:|
+| Partial | 10/12 | 20.55 s | 0.056940 |
+| Resumed | 12/12 | 38.59 s | 0.015945 |
+
+The final report identifies step 10 and its exact checkpoint SHA-256. All ten earlier losses matched exactly. Updates 11 and 12 added losses of 0.046614 and 0.015945. The run ID, snapshot, base revision, parent and adapter file hashes passed local checks. Both sessions reported 2.002 GiB peak allocated VRAM. The isolated Studio database accepted the partial report and registered the final adapter as a candidate. No release was published. This synthetic test demonstrates continuity only. The files do not independently attest the hosted runtime. See the [private archive inventory](docs/artifact_delivery_manifest.md).
